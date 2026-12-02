@@ -13,6 +13,7 @@
 <script src="js/lib/guards.js"></script>
 <script src="js/lib/scoring.js"></script>
 <script src="js/lib/rag.js"></script>
+<script src="js/lib/dialogue.js"></script>
 <script src="js/class-ui.js"></script>
 <script src="js/badges.js"></script>
 <script src="js/loading.js"></script>
@@ -1512,6 +1513,7 @@
       <div class="chat-head">
         <div class="meta">
           <span class="phase-pill" id="phase-pill">계획하기</span>
+          <span class="phase-pill practice-pill" id="practice-pill" hidden title="연습한 기록은 성장 그래프에 들어가지 않아요">연습 모드</span>
           <span id="chat-std">오늘 배울 내용</span>
         </div>
         <div class="head-right">
@@ -1532,7 +1534,7 @@
         <details class="gs-row scope-panel" id="scope-panel" hidden><summary><b>오늘 탐구 범위</b> <span class="hint">눌러서 보기</span></summary><div class="chip-list" id="scope-list" style="margin-top:6px"></div></details>
       </div>
       <div class="scaffold-wrap" id="scaffold-wrap">
-        <div class="scaffold-title">AI 도움 크기 <span class="scaffold-hint">— 잘 이해할수록 자동으로 줄어들고, 다시 늘지는 않아요</span></div>
+        <div class="scaffold-title">AI 도움 크기 <span class="scaffold-hint">— 잘 이해하면 줄여 보자고 물어봐요. 더 필요하면 [더 도와줘요]로 다시 늘릴 수 있어요</span></div>
         <div class="scaffold-strip" id="scaffold-strip"></div>
       </div>
       <!-- 요청사항(5번째 피드백) 4: "절차는 전체 챗봇 대화 절차를 중심으로 주면 좋겠다" — 가/나/다
@@ -1692,6 +1694,7 @@
       <div>
         <label class="field-label" for="in-wonder">오늘 공부하다가 더 궁금해진 것 <span class="opt-tag">선택</span></label>
         <input class="input" id="in-wonder" maxlength="120" placeholder="예: 겨울에는 왜 해가 일찍 질까?" />
+        <div class="chip-list" id="wonder-chips" style="margin-top:6px"></div>
       </div>
     </div>
 
@@ -2138,6 +2141,7 @@ ${/영어/.test(String(session.ctx.subject||'')) ? '과목 규칙(영어): 과�
 도움 정도: ${session.support==='high'?'과업을 작게 쪼개고 첫 단서를 준다':session.support==='mid'?'방향만 준다':'과업만 주고 단서는 주지 않는다'}
 ${session.ctx.subject==='수학' && (session.tasks||[]).length ? `앞서 낸 과업: ${(session.tasks||[]).slice(-3).map(t=>'"'+t.task+'"').join(', ')} — 이번에는 같은 성취기준 안에서 유형이나 난이도가 다른 문제(예: 계산 → 문장제 → 오류 찾기 → 거꾸로 풀기)로 낸다. 새 문제는 1개만.` : ''}
 ${lastEval ? `직전 시도 진단: 빠진 점=${(lastEval.missing||[]).join(', ')||'없음'}, 착오 유형=${lastEval.errorType||'-'} — 이번 과업은 이 부분을 다시 다룰 수 있게 해라.` : ''}
+부담 규칙(2차 평가): 과업은 한 번에 한 가지만 요구한다. "한 문장으로 쓰고 그 까닭도 써라"처럼 두 가지를 이어서 요구하지 마라. "한 문장으로 쓰세요" 같은 형식 요구 대신 낱말이나 짧은 말로 답해도 성공할 수 있게 하라. ${/수학|과학/.test(String(session.ctx.subject||'')) ? '수학·과학은 식이나 그림(정리 도구)으로 답해도 된다고 과업에 밝혀라.' : ''}
 규칙: 과업은 지금까지 대화에서 다룬 실제 내용(아래 대화 이력)을 소재로 하고, 해설의 범위를 벗어나지 마라. 과업은 target에 적은 핵심 개념(해설에 나온 개념)을 이해해야만 해낼 수 있어야 한다 — 장소·상황을 떠올려 묘사하게만 하는 과업은 안 된다. 성공 기준 가운데 적어도 1개는 그 핵심 개념을 바르게 쓰는 것이어야 한다. 과업 1개만, 학생이 한 번의 답으로 해낼 수 있는 크기로. 과업 문장 안에 정답·풀이·계산 결과·"예:" 예시 답을 절대 넣지 마라(학습자가 할 몫이다). 성공 기준은 학습자의 답에서 눈으로 확인할 수 있는 것으로, 각 20자 안팎.
 {"task":"학습자에게 줄 과업(한두 문장, 학년에 맞는 쉬운 말)","target":"이 과업이 다루는 핵심 내용","form":"결과물 형태","criteria":["성공 기준1","성공 기준2","성공 기준3"],"commonErrors":["예상 착오1","예상 착오2"],"frame":"학습자가 답을 쓰기 시작할 문장 틀(빈칸은 ___, 정답 낱말은 넣지 말 것)","example":"오늘 내용과 다른 소재로 같은 형식을 보여 주는 짧은 보기 한 줄(오늘 과업의 답이 되면 안 됨)"}`;
   const raw = await callLLM(buildMessages(sys, null, 10).concat([{ role:'user', content:'위 조건으로 과업 명세 JSON을 만들어라.' }]), { temperature:0.3 });
@@ -2177,6 +2181,39 @@ async function issueTask(strat, leadInstr){
     const first = offerStructs[0];
     if(!session.turns.slice(-8).some(x=>x.structured && x.structured.type===first.type)) await requestStructured(first.type, first.label, { auto:true });
   }
+}
+// (2차 평가) 과업 시도를 채점하기 전에 걸러 낸다. 예전엔 "모르겠어요"·질문으로 된 답·AI 말을 옮겨 적은 답도
+// 그대로 채점·피드백해, 비계 없이 정답을 주거나("모르겠어요") 칭찬하는 일이 있었다(학생 사용 사례).
+function recentAiTexts(k){ return (session.turns||[]).filter(t=>t.role==='ai' && !t.structured && t.text).slice(-(k||4)).map(t=>t.text); }
+function preJudgeAttempt(spec, text){
+  const taskLine = spec ? `지금 과업: "${spec.task}".` : '';
+  if(CS.isDontKnow(text)){
+    pushUnderstanding(0, 'dontknow');
+    return ()=>ai(`학습자가 과업에 "${text}"라고 했다(아직 시도 전). ${taskLine} 정답·풀이는 주지 마라. 학습자가 다시 말을 걸기를 기다리지 말고 지금 바로: 전문 용어를 쓰지 않은 일상 낱말로 한 단계 쉬운 질문 하나를 하고, "예를 들어"로 시작하는 생활 속 예시 하나를 함께 들어라. 3문장 이내.`, null, null, { noNewTask:true, maxLen:320 });
+  }
+  const cur = CS.curiosityOf(text);
+  if(cur){
+    rememberCuriosity(cur);
+    return ()=>ai(`학습자가 과업 대신 궁금한 것을 물었다: "${text}". ${taskLine} 먼저 그 질문에 초등학생도 알아듣게 2문장 이내로 짧게 답하라(과업의 정답은 주지 마라). 이어서 "더 궁금한 것에 담아 뒀어요"라고 알리고, 지금 과업으로 돌아가 한 걸음만 해 보자고 권해라.`, null, null, { noNewTask:true, maxLen:360 });
+  }
+  if(CS.isQuestionAnswer(text)){
+    return ()=>ai(`학습자가 과업에 답하는 대신 질문으로 되물었다: "${text}". ${taskLine} 칭찬하거나 "잘했다"고 하지 마라. 질문의 뜻을 쉬운 말로 한 문장으로 풀어 주고, 과업에 대한 자기 생각을 짧게(낱말 몇 개여도 괜찮다고) 써 보게 하라.`, null, null, { noNewTask:true, maxLen:300 });
+  }
+  const cp = CS.copiedFromAI(text, recentAiTexts(4));
+  if(cp.copied){
+    (session.copyFlags = session.copyFlags||[]).push({ at:new Date().toISOString(), ratio:cp.ratio, task: spec ? spec.id : null });
+    return ()=>ai(`학습자의 답이 바로 앞 AI 말을 거의 그대로 옮겨 적은 것이다. ${taskLine} 칭찬하거나 맞았다고 하지 마라. 탓하지도 말고, "AI 말을 옮긴 것 같아요"라고 부드럽게 알린 뒤, 그 내용을 내 말로 바꿔 쓰거나 내가 아는 예를 하나 들어 보게 하라. 2문장 이내.`, null, null, { noNewTask:true, maxLen:260 });
+  }
+  return null;
+}
+function rememberCuriosity(q){
+  const arr = session.curiosities = session.curiosities || [];
+  if(!arr.includes(q)) arr.push(q);
+}
+function learnerFirst(){
+  const tb = session && session.taskBlocks; if(!tb) return false;
+  const vals = Object.values(tb).filter(v=>typeof v==='number');
+  return vals.length > 0 && vals.reduce((a,b)=>a+b,0)/vals.length <= 40;
 }
 function taskById(id){ return (session.tasks||[]).find(x=>x.id===id) || null; }
 // 학습자 시도를 과업 명세의 성공 기준에 비추어 진단한다(temperature 0 — 같은 시도면 같은 진단).
@@ -2222,8 +2259,9 @@ function onTaskEvaluated(ev){
 }
 function evalFeedbackInstr(spec, ev){
   const strat = STRATS.find(x=>x.id===spec.stratId);
+  const doneTail = ev.level===2 ? ' (중요: 학습자가 이미 대부분 해냈다. 같은 내용을 다시 묻거나 다시 설명하게 하지 말고, 잘한 점을 분명히 인정한 뒤 다음 과업이나 한 단계 더 깊은 내용으로 넘어가자고 말하라.)' : '';
   return `학습자가 방금 과업("${spec.task}")을 시도했다. 아래는 성공 기준에 비춘 진단이다(너만 참고). 충족: ${ev.met.join(' / ')||'없음'}. 빠진·어긋난 점: ${ev.missing.join(' / ')||'없음'}. 착오 유형(추정): ${ev.errorType}. 방법 사용: ${ev.strategyUsed?'씀':'안 씀'}.
-이 진단에 근거해 피드백하라. 화면 카드에 잘한 점·고칠 점이 따로 보이니 나열하거나 되풀이하지 마라. 가장 중요한 고칠 점 딱 1가지만 골라, 학습자가 실제로 쓴 낱말을 그대로 짚어 무엇이 어긋났는지 한 문장, 어떻게 고치면 되는지 단서 한 문장으로 말해라(정답을 통째로 불러주지 마라). 고칠 점이 없으면 잘한 점 1가지만 한 문장으로 말해라. ${ev.strategyUsed?'':'답만 쓰고 '+(strat?strat.label:'고른 방법')+' 방법은 아직 안 썼다면 그 점을 고칠 점으로 삼아라. '}전체 2문장, 질문은 하지 마라(동의 여부는 화면의 [판단하기]로 받는다). 새 문제나 다음 과업은 덧붙이지 마라.`;
+이 진단에 근거해 피드백하라. 화면 카드에 잘한 점·고칠 점이 따로 보이니 나열하거나 되풀이하지 마라. 가장 중요한 고칠 점 딱 1가지만 골라, 학습자가 실제로 쓴 낱말을 그대로 짚어 무엇이 어긋났는지 한 문장, 어떻게 고치면 되는지 단서 한 문장으로 말해라(정답을 통째로 불러주지 마라). 고칠 점이 없으면 잘한 점 1가지만 한 문장으로 말해라. ${ev.strategyUsed?'':'답만 쓰고 '+(strat?strat.label:'고른 방법')+' 방법은 아직 안 썼다면 그 점을 고칠 점으로 삼아라. '}전체 2문장, 질문은 하지 마라(동의 여부는 화면의 [판단하기]로 받는다). 새 문제나 다음 과업은 덧붙이지 마라.${doneTail}`;
 }
 function taskCardHTML(spec){
   return `<div class="task-card"><div class="tc-head">이렇게 하면 성공이에요</div><ul>${spec.criteria.map(c=>`<li>${esc(c)}</li>`).join('')}</ul></div>`;
@@ -3229,7 +3267,13 @@ function initTaskBlocks(){
 // (WP1-1) 값 해석은 scoring.js 한 곳에서: 값 ≥ 50 = AI가 맡음(과거 세션 평균과 하위 호환).
 function tbSliderLabel(v){ return CS.sliderLabel(v); }
 // 막대는 '내 몫'만큼 파랗게 차고(오른쪽으로 밀수록 내 몫↑), 저장하는 값은 예전과 같은 'AI 몫'(0~100)이다.
-function tbMeterHTML(v){ return `<span class="me">🙋 나 <b>${100-v}%</b></span><span class="ai"><b>${v}%</b> AI 🤖</span>`; }
+// (2차 평가) 백분율은 초등 6학년 1학기에 배우는 개념이라, 초등에서는 말 이름으로 보여 준다.
+function isElemBand(){ const b = CS.uiBand($('#st-band') && $('#st-band').value); return b==='초저' || b==='초고'; }
+function avgAiShare(tb){ const vals = Object.values(tb||{}).filter(x=>typeof x==='number'); return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : 50; }
+function tbMeterHTML(v){
+  if(isElemBand()){ const w = CS.shareWords(v); return `<span class="me">🙋 <b>${w.me}</b></span><span class="ai"><b>${w.ai}</b>${w.ai?' 🤖':''}</span>`; }
+  return `<span class="me">🙋 나 <b>${100-v}%</b></span><span class="ai"><b>${v}%</b> AI 🤖</span>`;
+}
 function renderTaskBrief(){
   const el = $('#tb-brief'); if(!el || !stTaskBlocks) return;
   const { aiMore, meMore, aiAlways, meAlways } = CS.taskSplit(TASK_BLOCKS, stTaskBlocks, stFixedToggle);
@@ -3398,7 +3442,8 @@ function startSession(){
     // 원리5: 대화 시작 전 학습자-AI 과업 분담을 명시(다=슬라이더 값, 가=AI 호출 토글).
     taskBlocks: { ...stTaskBlocks }, fixedToggle: { ...stFixedToggle },
     // AI 도움 정도는 여기(대화 시작 전)에서만 정한다. 대화 중에는 '좋아요' 판단이 쌓일 때만 자동으로 줄어든다.
-    support: stSupport || 'high', supportStart: stSupport || 'high',
+    // (2차 평가) '내가 먼저 해 볼래요'로 정해도 위쪽 'AI 도움'은 '많이'로 떠서 두 설정이 어긋났다 → 나누기 값에서 시작 도움 크기를 정한다.
+    support: stSupport || CS.supportFromShare(avgAiShare(stTaskBlocks)), supportStart: stSupport || CS.supportFromShare(avgAiShare(stTaskBlocks)),
     acceptStreak:0, holdStreak:0, cpHighStreak:0, stuckCount:0,
     phase:'prep', prepStep:'init', awaitPick:null, pendingActivation:false,
     cycleIdx:0, cycleNow:'ask', cycleStarted:false,
@@ -3686,6 +3731,7 @@ function paintSupport(){
 }
 function paintPhase(){
   renderGoalStrip();
+  { const pp = $('#practice-pill'); if(pp) pp.hidden = !window._practiceMode; }
   const p = $('#phase-pill'); const planning = session.phase==='prep' || (session.phase==='explore' && !session.cycleStarted); p.textContent = planning ? PHASES.prep : PHASES[session.phase]; p.classList.toggle('explore', !planning);
   // 원리8: 고른 인지 전략을 헤더 배지로도 고정 노출(원리1·5와 같은 자리에) — cycle-wrap 문구만으론 스크롤 시 안 보일 수 있어서다.
   const sb = $('#strategy-badge');
@@ -4120,7 +4166,7 @@ function levelSummaryHTML(){
   const got = items.filter(it=>it.score!=null && it.score>=50).length;
   const preRows = [['떠올리기', sub.activate], ['설명하기', sub.understand], ['적용하기', sub.apply]].filter(r=>r[1]!=null);
   const preLine = session.prior.diagScore!=null
-    ? `<span class="lv-chip pre">사전 확인 문제 <b>${session.prior.diagScore}점</b></span>` : '';
+    ? `<span class="lv-chip pre">사전 확인 문제 <b>100점 중 ${session.prior.diagScore}점</b></span>` : '';
   const metaLine = v.ok ? `<span class="lv-chip meta">스스로 점검 <b>${esc(CS.LEVEL_LABELS[v.avgLevel])}</b></span>`
     : session.meta.gradeFailed ? '<span class="lv-chip meta">스스로 점검 <b>이번엔 채점하지 못했어요</b></span>' : '';
   const evidence = items.length ? `사전 확인 문제 ${items.length}개 중 ${got}개에서 맞거나 일부 맞은 답을 썼어요.` : '';
@@ -5565,7 +5611,11 @@ function sendChat(){
       ai(`학습자가 이 과업에서 이미 AI가 보여 준 풀이를 받은 뒤 또 답을 달라고 했다. ${session.currentTask ? `지금 과업: "${session.currentTask.task}".` : ''} 새 풀이나 새 내용을 더하지 말고, 바로 위에서 보여 준 풀이의 핵심을 한 줄로만 다시 짚어 준 뒤 "그 풀이를 내 말로 한 문장만 써 볼래요? 짧아도 괜찮아요"라고 해라. 거절하는 말은 하지 마라. 3문장 이내.`, null, null, { noNewTask:true, maxLen:300 });
       return;
     }
-    const level = (tried || ar.n >= 3) ? 3 : ar.n;
+    // (2차 평가, 원리1·2) 예전엔 과제 낱말 2개만 써도 '시도'로 보고 첫 요청에 바로 풀이를 공개했다.
+    // 시도는 한 단계만 앞당기고, '내가 먼저 해 볼래요'로 정했으면 네 번째 요청 전에는 풀이를 공개하지 않는다.
+    const lf = learnerFirst();
+    const level = CS.answerRevealLevel({ n: ar.n, tried, learnerFirst: lf });
+    if(lf && level===2 && ar.n>=2) pushNote(CS.COPY.learnerFirstHold);
     const taskTxt = session.currentTask ? `지금 과업: "${session.currentTask.task}"${session.currentTask.content?` (핵심 내용: ${session.currentTask.content})`:''}` : '지금 이야기하던 문제';
     if(level===1){
       ai(`학습자가 답을 알려 달라고 했다(이 과업에서 처음). ${taskTxt}. 정답·풀이·계산 결과는 아직 주지 마라. 첫 단계의 단서 하나만 주고, 학습자가 그 한 걸음을 직접 해 보게 하라. "답을 알려 줄 수 없다"는 말은 하지 말고 바로 단서를 줘라. 3문장 이내.`, null, null, { noNewTask:true, maxLen:300 });
@@ -5585,6 +5635,11 @@ function sendChat(){
   // (개선) 순환이 "학습자 메시지 수"로만 넘어가서, 과업을 내 준 직후 학습자가 과업 대신 질문
   // ("이게 무슨 뜻이야?")을 해도 곧바로 점검(check) 단계로 넘어가 버렸다. 과업 시도를 기다리는
   // 중(kindNow==='check')에 들어온 도움 요청은 순환을 넘기지 않고 비계(힌트)로만 응답한다(원리9-2).
+  if(kindNow==='check' && session.currentTask && CS.curiosityOf(v)){
+    rememberCuriosity(CS.curiosityOf(v));
+    ai(`학습자가 과업을 하다가 궁금한 것을 물었다: "${v}". 먼저 그 질문에 2문장 이내로 쉽게 답하라(과업의 정답은 주지 마라). 이어서 "더 궁금한 것에 담아 뒀어요"라고 알리고 과업("${session.currentTask.task}")으로 돌아가 한 걸음만 해 보자고 권해라.`, null, null, { noNewTask:true, maxLen:360 });
+    return;
+  }
   if(kindNow==='check' && session.currentTask && isHelpRequest(v)){
     ai(`학습자가 과업("${session.currentTask.task}")을 하다가 질문·도움 요청을 했다. 과업을 대신 해주지 말고, 지금 도움 정도에 맞는 단서 1개만 주거나 질문 뜻을 쉬운 말로 풀어준 뒤, 다시 과업을 시도해 보라고 짧게 권해라.`, null, null, { noNewTask:true });
     return;
@@ -5624,8 +5679,13 @@ function sendChat(){
     // 최근에 "막혔어요"나 "잘 모르겠어요"가 쌓이는 등 어려움 신호가 있으면, adjust 턴에서
     // 곧바로 전략 카드를 다시 대화 안에 띄워 그 자리에서 고를 수 있게 한다(원리2: 그래도
     // 고르는 것은 항상 학습자다 — 지금 방법을 유지해도 됨).
-    const struggling = (session.holdStreak||0) >= 1 || (session.stuckCount||0) > 0;
+    // (2차 평가) 예전엔 [막혔어요]를 한 번만 눌러도 그 뒤 매번 '어려워 보여요'가 떠, 잘 해낸 학생에게도 방법을 바꾸라고 했다.
+    const lastEv = ((session.currentTask||{}).evals||[]).slice(-1)[0];
+    const lastCp = (session.checkpoints||[]).slice(-1)[0];
+    const doingWell = (lastEv && lastEv.level===2) || (lastCp && lastCp.score>=4);
+    const struggling = !doingWell && ((session.holdStreak||0) >= 1 || (session.stuckSinceAdjust||0) > 0);
     if(struggling){
+      session.stuckSinceAdjust = 0;
       strategyPickMode = 'change';
       pendingStrategyPick = (session.strategies||[]).slice();
       // 갑자기 카드가 뜨는 이유와 할 수 있는 일(계속/바꾸기)을 고정 문구로 먼저 분명히 말한다
@@ -5676,6 +5736,7 @@ function attemptTextFor(spec, chatText){
 }
 async function checkWithEvaluation(spec, chatText, extraInstr){
   if(busy) return;
+  { const pre = preJudgeAttempt(spec, chatText); if(pre){ await pre(); return null; } }
   busy = true; syncComposeLock(); showPending();
   let ev = null;
   try{ ev = await evaluateAttempt(spec, attemptTextFor(spec, chatText)); }catch(e){ ev = null; }
@@ -6156,7 +6217,9 @@ async function callLLM(messages, opts){
   const url = key ? 'https://api.upstage.ai/v1/chat/completions' : '/api/chat';
   const headers = { 'Content-Type':'application/json' };
   if(key) headers['Authorization'] = 'Bearer '+key;
-  const payload = { model:MODEL, messages };
+  // (2차 평가) 학생 이름이 AI에 그대로 가서 "○○○ 학생, 반가워요"라고 불렀다 → 보내기 전에 가린다.
+  const safeMsgs = messages.map(m => Object.assign({}, m, { content: CS.maskPII(String(m.content||''), [DB && DB.currentUser]) }));
+  const payload = { model:MODEL, messages: safeMsgs };
   if(typeof opts.temperature==='number') payload.temperature = opts.temperature;
   // (개선) solar-pro4는 "순수 JSON만" 지시에도 가끔 "headers: …, bank: …" 같은 글로 답했다(가상 학생 14번 중 3번).
   // JSON을 요구하는 호출이면 Upstage의 JSON 모드(response_format)를 켠다.
@@ -6322,7 +6385,7 @@ function init(){
   }
   $('#btn-stuck').addEventListener('click', ()=>{
     if(busy || session.phase!=='explore' || !session.cycleStarted) return;
-    session.stuckCount++; session.holdStreak = 0; session.checkpointForceSoon = true;
+    session.stuckCount++; session.stuckSinceAdjust = (session.stuckSinceAdjust||0) + 1; session.holdStreak = 0; session.checkpointForceSoon = true;
     // (WP3-6, 전문가1 "필요한 도움을 선택") 먼저 어떤 도움이 필요한지 고르게 한다(정답·풀이 직접 제시 금지는 그대로)
     pushMe('지금 막혔어요.', false, 'button');
     pushAi(CS.COPY.helpPickQ, 'help-pick');
@@ -6561,6 +6624,11 @@ function init(){
       // (WP2-6, 전문가4 "후속 안내 부족") 고른 뒤 무엇이 달라지는지 바로 한 줄로 알린다
       pushNote(t.score<=2 ? CS.COPY.cpAfterLow : t.score===3 ? CS.COPY.cpAfterMid : CS.COPY.cpAfterHigh);
       renderStream(); syncComposeLock();
+      // (2차 평가) 예전엔 "더 쉬운 말과 예시로 다시 해 볼게요"라고만 하고 학생이 다시 말을 걸 때까지 아무것도 나오지 않았다.
+      if(t.score!=null && t.score<=2 && session.phase==='explore' && !busy){
+        session.lowUnderstandFlag = false;
+        ai(`학습자가 이해도 체크에서 아직 잘 모르겠다(${t.score}점)고 했다${t.reason?` (까닭: ${t.reason})`:''}. ${session.currentTask?`지금 과업: "${session.currentTask.task}".`:''} 학습자가 다시 말을 걸기를 기다리지 말고 지금 바로: (1) 전문 용어 없이 일상 낱말로 핵심을 한 문장으로 다시 말하고, (2) "예를 들어"로 시작하는 생활 속 예시 하나를 들고, (3) 그 예시에 대해 답하기 쉬운 질문 하나를 해라. 정답은 주지 마라.`, null, null, { noNewTask:true, maxLen:380 });
+      }
       return;
     }
     const cpR = e.target.closest('.cp-rchip');

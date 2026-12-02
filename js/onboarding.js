@@ -141,7 +141,7 @@ function buildMockHomeSessions(){
   return SAMPLE_SESSIONS_SPEC.map((spec,i)=> Object.assign(makeSampleSession(spec,i), { isSample:false, practice:false }));
 }
 const TOUR_STEPS = [
-  { sec:'', t:'내 공부방에 온 걸 환영해요', b:'여기서 AI와 함께 공부하고, 내가 어떻게 공부했는지 돌아봐요. 화면을 하나씩 직접 짚어가며 보여줄게요.' },
+  { sec:'', core:true, t:'내 공부방에 온 걸 환영해요', b:'여기서 AI와 함께 공부하고, 내가 어떻게 공부했는지 돌아봐요. 화면을 하나씩 직접 짚어가며 보여줄게요.' },
   { sec:'1-가', t:'공부 내역 보기', screen:'home', mockHome:true, el:()=>{ const s = document.getElementById('sess-list'); return s && s.closest('.widget'); },
     b:'지난 공부 기록이에요. 눌러서 그날 나눈 이야기와 점수를 다시 볼 수 있어요. (지금 보이는 내용은 미리 보기용 예시예요)' },
   { sec:'1-나', t:'나의 성장 보기', screen:'home', mockHome:true, el:()=>document.querySelector('.widget.growth'),
@@ -150,18 +150,18 @@ const TOUR_STEPS = [
     // 요청사항(23번째 피드백): "새 배지를 얻었어요!" 팝업은 배지를 소개하는 이 단계에서만 띄운다.
     postShow:()=>{ const s=document.getElementById('scrim'); if(s && !s.classList.contains('open') && window.openBadge) window.openBadge('finish', true); },
     b:'끝까지 하기·도움 줄이기처럼 메타인지 행동을 하면 포인트가 쌓여 배지를 모아요. 목표 포인트에 닿으면 이렇게 축하 팝업이 떠요. (지금 보이는 건 미리 보기용 예시예요)' },
-  { sec:'2-가', t:'공부 방식 · 학교급 · 배울 것 정하기', screen:'start', el:()=>{ const m = document.getElementById('st-mode'); return m && m.closest('.card'); },
+  { sec:'2-가', core:true, t:'공부 방식 · 학교급 · 배울 것 정하기', screen:'start', el:()=>{ const m = document.getElementById('st-mode'); return m && m.closest('.card'); },
     b:'수업시간모드(학교급별 시간 제한)와 자유모드 중 고르고, 학교급을 고르면 학년·과목이 그 학교급만 나와요. "오늘 공부하고 싶은 것"을 내 말로 적으면 맞는 내용을 찾아 줘요.' },
   { sec:'2-나', t:'AI와 할 일 나누기', screen:'start', el:()=>document.getElementById('tb-sliders'),
     postShow:()=>{ const d=document.getElementById('tb-details'); if(d) d.open=true; },
     b:'이 공부에서 AI가 맡을 일과 내가 할 일을 미리 정해요. 막대를 밀어서 비율을 바꿀 수 있어요.' },
-  { sec:'3-가', t:'아는 것 확인하기', mockScreen:'chat', mockSetup:'activate', el:()=>{ const all=document.querySelectorAll('#stream .msg.note'); return all[all.length-1]; },
+  { sec:'3-가', core:true, t:'아는 것 확인하기', mockScreen:'chat', mockSetup:'activate', el:()=>{ const all=document.querySelectorAll('#stream .msg.note'); return all[all.length-1]; },
     b:'시험이 아니에요. 지금 아는 만큼 적어요. 몰라도 "모르겠어요"라고 쓰면 돼요. 결과는 맞다·틀리다가 아니라 참고만 해요.' },
   { sec:'3-나', t:'스스로 점검하기', mockScreen:'chat', mockSetup:'meta', el:()=>{ const all=document.querySelectorAll('#stream .msg.note'); return all[all.length-1]; },
     b:'헷갈리는 곳을 짚고, 어떤 방법으로 공부하는지, 전에 배운 것과 어떻게 이어지는지 스스로 짚어봐요.' },
   { sec:'3-다', t:'공부 방법 고르기', mockScreen:'chat', mockSetup:'pick', el:()=>{ const all=document.querySelectorAll('#stream .msg.ai'); return all[all.length-1]; },
     b:'5가지 방법 중 하나 이상 골라요. 오늘 내용에 잘 맞는 방법엔 안내 배지가 붙어요.' },
-  { sec:'3-라', t:'방법대로 해 보기', mockScreen:'chat', mockSetup:'apply', el:()=>document.getElementById('btn-stuck'),
+  { sec:'3-라', core:true, t:'방법대로 해 보기', mockScreen:'chat', mockSetup:'apply', el:()=>document.getElementById('btn-stuck'),
     b:'고른 방법으로 실제 과업을 해 봐요. 막히면 [막혔어요]를 눌러 필요한 도움을 골라요. 다음 몇 단계에서 판단하기·정리 도구·수식 기호도 보여줄게요.' },
   { sec:'3-마', t:'이 말 판단하기', mockScreen:'chat', mockSetup:'apply', el:()=>document.querySelector('#judge-scrim .modal'),
     postShow:()=>{ const j=document.getElementById('judge-scrim'); if(j && !j.classList.contains('open')) openJudgeModal('t1'); },
@@ -178,11 +178,15 @@ const TOUR_STEPS = [
     b:'내가 한 말마다 "내가 생각했는지 · AI에게 맡겼는지"를 표시해요.' },
   { sec:'4-나', t:'돌아보기 — 프롬프트 성찰', mockScreen:'reflect', mockSetup:'reflect', el:()=>document.querySelector('.prompt-rate'),
     b:'내가 쓴 질문을 골라, 자세함·이어짐·분명함을 스스로 점수 매겨요.' },
-  { sec:'4-다', t:'혼자 풀어보기', mockScreen:'residual', mockSetup:'residualDoing', el:()=>document.getElementById('res-items'),
+  { sec:'4-다', core:true, t:'혼자 풀어보기', mockScreen:'residual', mockSetup:'residualDoing', el:()=>document.getElementById('res-items'),
     b:'대화를 마친 뒤, AI 없이 비슷한 문제를 혼자 풀어봐요. 공부 전 점수와 나란히 비교해서 얼마나 늘었는지 봐요.' },
   { sec:'4-라', t:'최종 성찰', mockScreen:'residual', mockSetup:'residualDone', el:()=>document.getElementById('res-journal'),
     b:'AI 사용 이후 혼자 풀어본 결과를 보면서, 어려웠던 점과 새롭게 알게 된 점을 한 문장 이상 적어요. 이게 오늘 공부의 마지막 단계예요.' }
 ];
+// (2차 평가) 둘러보기 17단계를 한 번에 보여 주니 초등학생에게는 읽을 양이 너무 많았다("40분 국어 읽기 수업보다 많다").
+// 처음에는 핵심 5단계만 보여 주고, 나머지는 마지막 단계의 [전체 기능 더 보기]로 원할 때 본다.
+let _tourFull = false;
+function tourSteps(){ return _tourFull ? TOUR_STEPS : TOUR_STEPS.filter(s=>s.core); }
 let _tourIdx = 0;
 let _tourResize = null;
 let _tourSessionBackup;
@@ -228,8 +232,9 @@ function renderTour(i){
   // 투어 중임을 표시 — 더미 기록으로 그린 배지가 "새 배지를 얻었어요!"를 멋대로 띄우거나
   // "이미 봤다" 기록을 남기지 않게 한다(js/badges.js).
   window._tourActive = true;
-  _tourIdx = Math.max(0, Math.min(TOUR_STEPS.length-1, i||0));
-  const step = TOUR_STEPS[_tourIdx];
+  const STEPS = tourSteps();
+  _tourIdx = Math.max(0, Math.min(STEPS.length-1, i||0));
+  const step = STEPS[_tourIdx];
   // 이 단계가 더 이상 가짜 세션/더미 기록을 안 쓰면, 떠나기 전에 원래 값으로 되돌린다.
   if(!step.mockScreen && _tourHasBackup){ session = _tourSessionBackup; _tourSessionBackup = undefined; _tourHasBackup = false; }
   if(!step.mockHome && _tourHasAccBackup){ const acc=account(); if(acc) acc.sessions=_tourAccBackup; _tourAccBackup=undefined; _tourHasAccBackup=false; }
@@ -253,12 +258,12 @@ function renderTour(i){
     if(!active || active.dataset.screen !== step.screen) show(step.screen);
   }
   if(step.postShow) step.postShow();
-  const total = TOUR_STEPS.length;
+  const total = STEPS.length;
   document.body.insertAdjacentHTML('beforeend', '<div class="tour-dim"></div>');
   const card = document.createElement('div'); card.className = 'tour-card';
   card.innerHTML = `${step.sec?`<div class="tour-badge">${esc(step.sec)}</div>`:''}<h4>${esc(step.t)}</h4><p>${esc(step.b)}</p>
     <div class="row" style="justify-content:space-between">
-      <button type="button" class="btn btn-sm btn-ghost" id="tour-skip">건너뛰기</button>
+      <button type="button" class="btn btn-sm btn-ghost" id="tour-skip">건너뛰기</button>${(!_tourFull && _tourIdx===total-1) ? '<button type="button" class="btn btn-sm" id="tour-full">전체 기능 더 보기</button>' : ''}
       <span class="row" style="gap:8px">${_tourIdx>0?'<button type="button" class="btn btn-sm" id="tour-prev">← 이전</button>':''}${_tourIdx<total-1?`<button type="button" class="btn btn-sm btn-primary" id="tour-next">다음 (${_tourIdx+1}/${total}) →</button>`:'<button type="button" class="btn btn-sm btn-primary" id="tour-practice">연습해 보기</button>'}</span>
     </div>`;
   document.body.appendChild(card);
@@ -310,6 +315,7 @@ function renderTour(i){
   on('tour-skip', closeTour);
   on('tour-prev', ()=>renderTour(_tourIdx-1));
   on('tour-next', ()=>renderTour(_tourIdx+1));
+  on('tour-full', ()=>{ _tourFull = true; renderTour(0); });
   on('tour-practice', ()=>{ closeTour(); startPractice(); });
 }
 function openGuide(i){ renderTour(i); }

@@ -477,7 +477,17 @@ function paintNextPlan(){
   box.innerHTML = ids.map(id=> chip(id, (session.strategies||[]).includes(id) ? '계속' : '추천')).join('')
     + `<details class="np-more"${others.includes(session.nextPlan)?' open':''}><summary>다른 방법 고르기</summary><div class="chip-list">${others.map(id=>chip(id,'')).join('')}</div></details>`;
   const w = $('#in-wonder'); if(w && !w.value) w.value = session.wonder || '';
+  // (2차 평가, EN3 호기심) 대화 중 학습자가 물었던 궁금증을 여기서 바로 고를 수 있게 보여 준다
+  const wc = $('#wonder-chips');
+  if(wc){
+    const qs = (session.curiosities||[]).slice(-4);
+    wc.innerHTML = qs.length ? `<span class="hint">대화 중에 물었던 것:</span> ${qs.map(q=>`<button type="button" class="chip wonder-pick" data-v="${esc(q)}">💭 ${esc(q)}</button>`).join('')}` : '';
+  }
 }
+document.addEventListener('click', e=>{
+  const b = e.target.closest && e.target.closest('.wonder-pick'); if(!b) return;
+  const w = $('#in-wonder'); if(w) w.value = b.dataset.v;
+});
 document.addEventListener('click', e=>{
   const b = e.target.closest && e.target.closest('.np-chip'); if(!b || !session) return;
   session.nextPlan = session.nextPlan===b.dataset.id ? null : b.dataset.id;
