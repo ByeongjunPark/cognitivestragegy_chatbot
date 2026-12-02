@@ -119,7 +119,35 @@
     return t.slice(0, 80);
   }
 
+  /* ---------- 사전·사후 문항이 사실상 같은지 ----------
+     원리13(평행 문항)은 '같은 유형·난이도, 다른 소재'다. 문제 문장이 거의 같으면 사후가 사전의 되풀이가 된다. */
+  // 글자 두 개씩(바이그램) 겹침 정도(Dice). 조사·어미가 조금 달라도 같은 문장은 0.85 이상이 된다.
+  function bigramDice(a, b) {
+    const bg = s => { const t = String(s || '').replace(/\s+/g, ''); const m = new Map();
+      for (let i = 0; i < t.length - 1; i++) { const k = t.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+    const A = bg(a), B = bg(b);
+    let inter = 0, na = 0, nb = 0;
+    A.forEach(v => { na += v; }); B.forEach(v => { nb += v; });
+    A.forEach((v, k) => { inter += Math.min(v, B.get(k) || 0); });
+    return na + nb ? (2 * inter) / (na + nb) : 0;
+  }
+  function sameItem(a, b) {
+    const qa = norm(a), qb = norm(b);
+    if (!qa || !qb) return false;
+    return qa === qb || bigramDice(qa, qb) >= 0.85;
+  }
+
+  /* ---------- 설명 말풍선 길이 ---------- */
+  // '이 말의 까닭 보기'는 3문장, 220자 안쪽(문장 경계에서 자름)
+  function capExplain(text, maxS = 3, maxC = 220) {
+    const ss = (norm(text).match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)/g) || []).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    for (const s of ss) { if (out.length >= maxS || (out.join(' ') + ' ' + s).length > maxC) break; out.push(s); }
+    return out.length ? out.join(' ') : norm(text).slice(0, maxC);
+  }
+
   Object.assign(CS, {
+    sameItem, capExplain,
     isDontKnow, isQuestionAnswer, copiedFromAI, longestCommon, answerRevealLevel,
     shareWords, shareLevel, supportFromShare, scoreOutOf100, maskPII, curiosityOf
   });

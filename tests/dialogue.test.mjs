@@ -51,6 +51,21 @@ test('2차 평가: AI에 보내기 전 이름·전화번호를 가린다', () =>
   assert.equal(CS.maskPII('저는 학생이에요', []), '저는 학생이에요');
 });
 
+test('2차 평가 D15: 사후 문항이 사전 문항을 그대로 되풀이하면 잡고, 소재를 바꾼 평행 문항은 통과시킨다', () => {
+  const pre = '여름에 기온이 높은 까닭을 태양의 남중 고도와 관련지어 설명하세요.';
+  assert.equal(CS.sameItem(pre, '여름에 기온이 높은 까닭을 태양의 남중 고도와 관련지어 설명하세요.'), true);
+  assert.equal(CS.sameItem(pre, '여름에 기온이 높은 까닭을 태양 남중 고도와 관련지어 설명해 보세요.'), true);
+  assert.equal(CS.sameItem(pre, '겨울에 낮의 길이가 짧아지는 까닭을 써 보세요.'), false);
+  assert.equal(CS.sameItem('1/2+1/3을 계산하세요.', '2/5+1/4를 계산하세요.'), false);
+});
+
+test('2차 평가 D14: "이 말의 까닭 보기"는 3문장·220자를 넘지 않는다', () => {
+  const long = '첫째 문장이에요. 둘째 문장이에요. 셋째 문장이에요. 넷째 문장이에요. 다섯째 문장이에요.';
+  const out = CS.capExplain(long);
+  assert.equal(out, '첫째 문장이에요. 둘째 문장이에요. 셋째 문장이에요.');
+  assert.ok(CS.capExplain('가'.repeat(400)).length <= 220);
+});
+
 test('2차 평가: 내용에 대한 학습자 질문은 "더 궁금한 것"으로 담는다', () => {
   assert.equal(CS.curiosityOf('호주는 왜 계절이 반대예요?'), '호주는 왜 계절이 반대예요?');
   assert.equal(CS.curiosityOf('답 알려 주면 안 돼요?'), null);
