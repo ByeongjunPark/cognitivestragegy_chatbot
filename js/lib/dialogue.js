@@ -114,7 +114,9 @@
   function curiosityOf(text) {
     const t = norm(text);
     if (!isQuestionAnswer(t)) return null;
-    if (/(답|정답|힌트|뭐\s*하|어떻게\s*해|무슨\s*뜻|모르겠|다음|끝|그만)/.test(t)) return null;
+    if (/(답|정답|힌트|뭐\s*하|어떻게\s*해|무슨\s*뜻|뜻이|모르겠|다음|끝|그만)/.test(t)) return null;
+    // 낱말 뜻을 묻는 질문("○○가 뭐예요?")은 궁금증이 아니라 그 자리에서 뜻을 풀어 줄 질문이다(실제 모델 검증)
+    if (/^[가-힣A-Za-z0-9\s·]{1,15}(이|가|은|는)?\s*(뭐|무엇)(예요|에요|이에요|야|인가요|일까요|죠)?\s*[?？]?$/.test(t)) return null;
     if (t.replace(/\s/g, '').length < 6) return null;
     return t.slice(0, 80);
   }
@@ -131,10 +133,16 @@
     A.forEach((v, k) => { inter += Math.min(v, B.get(k) || 0); });
     return na + nb ? (2 * inter) / (na + nb) : 0;
   }
+  // 사후 문항에 사전 문항에 없던 낱말(앞 두 글자 기준)이 거의 없고 글자 겹침이 크면 '되풀이'.
+  // (실제 모델 검증) 앞 구절만 뺀 문장(0.83)은 잡고, 이름·계절·결과를 바꾼 평행 문항(0.87)은 통과시킨다.
   function sameItem(a, b) {
     const qa = norm(a), qb = norm(b);
     if (!qa || !qb) return false;
-    return qa === qb || bigramDice(qa, qb) >= 0.85;
+    if (qa === qb) return true;
+    const stem2 = w => w.slice(0, 2);
+    const preStems = new Set(tokens(qa).map(stem2));
+    const fresh = tokens(qb).filter(w => !preStems.has(stem2(w))).length;
+    return bigramDice(qa, qb) >= 0.8 && fresh <= 1;
   }
 
   /* ---------- 설명 말풍선 길이 ---------- */
@@ -146,8 +154,38 @@
     return out.length ? out.join(' ') : norm(text).slice(0, maxC);
   }
 
+  /* ---------- "한 문장으로 써" 형식 요구 누그러뜨리기(실제 모델 검증) ----------
+     과업 설계 규칙으로 금지해도 모델이 "한 문장으로 써 보세요"를 계속 써서, 학생 화면에 나가기 전에 코드로 바꾼다. */
+  function softenSentenceDemand(text) {
+    return String(text || '')
+      .replace(/내\s*말\s*한\s*문장(?:으로|만|씩)?\s*(?=(써|적어|말해|정리))/g, '내 말로 짧게 ')
+      .replace(/한\s*문장(?:으로|만|씩)?\s*(?=(써|적어|말해|정리))/g, '짧게 ')
+      .replace(/짧게\s+짧게/g, '짧게');
+  }
+
+  /* ---------- 풀이 공개·힌트를 미루는 말(실제 모델 검증) ---------- */
+  function deferralLike(text) {
+    const t = norm(text);
+    if (/(=|정답은|답은\s|풀이를\s*볼게요|이렇게\s*풀어요)/.test(t)) return false;
+    return /((알려|읽어|보여|불러)\s*주기\s*보다|통째로\s*(알려|주)|직접\s*(써|해|풀어)\s*보는\s*(게|것이)|(다|모두)\s*(써|알려|풀어)\s*주는\s*대신|스스로\s*(쓰시면|써\s*보시면|써\s*봐요)|스스로\s*(써|떠올려)\s*보는\s*(게|것이)|먼저\s*(써|떠올려)\s*보는\s*게)/.test(t);
+  }
+
+  /* ---------- 정답 낱말(실제 모델 검증) ----------
+     과업의 핵심 내용(target)에는 있지만 과업 문장에는 없는 낱말 = 학습자가 스스로 떠올려야 할 정답 낱말. */
+  const ANSWER_STOP = new Set(['만들기', '하기', '이해', '알기', '관계', '까닭', '이유', '설명', '내용', '방법', '같게', '다르게']);
+  function answerWords(target, task) {
+    const taskStems = new Set(tokens(task).map(w => w.slice(0, 2)));
+    return [...new Set(tokens(target).map(w => w.replace(/(을|를|이|가|은|는|의|와|과|로|으로|에|에서|하기)$/, '')))]
+      .filter(w => w.length >= 2 && !ANSWER_STOP.has(w) && !taskStems.has(w.slice(0, 2)));
+  }
+  function mentionsAny(text, words) {
+    const t = String(text || '');
+    return (words || []).some(w => w && t.includes(w));
+  }
+
   Object.assign(CS, {
-    sameItem, capExplain,
+    answerWords, mentionsAny,
+    sameItem, capExplain, softenSentenceDemand, deferralLike,
     isDontKnow, isQuestionAnswer, copiedFromAI, longestCommon, answerRevealLevel,
     shareWords, shareLevel, supportFromShare, scoreOutOf100, maskPII, curiosityOf
   });

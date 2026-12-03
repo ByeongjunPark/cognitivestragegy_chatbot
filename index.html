@@ -2121,6 +2121,34 @@ async function classifyKnowledge(){
   }catch(e){ /* 분류 실패 시 추천은 학습자 점수만으로 한다(기존 동작) */ }
 }
 
+// (실제 모델 검증 3회차) 핵심 지원(쉬운 도움·예시·궁금증 답·뜻 풀이·빈칸 힌트·풀이 공개)은 짧은 전용 호출로 만든다.
+// 공통 지시문이 긴 ai()에서는 solar-pro4가 지시를 흉내 내는 문장("먼저 그 뜻을 짧은 말로 옮겨 담겨 했어요")을 자주 냈다.
+// check를 통과한 답만 내보내고, 두 번 모두 못 넘으면 keepLast면 마지막 답을, 아니면 fallback을 쓴다.
+async function directReply(task, o){
+  o = o || {};
+  if(busy) return false;
+  busy = true; syncComposeLock(); showPending();
+  let out = null, last = null;
+  try{
+    const g = session.ctx || {};
+    const sys = `너는 ${g.grade||g.band||''} 학생과 함께 공부하는 친절한 학습 도우미다. 부드러운 해요체로, 그 학년이 아는 쉬운 낱말로 말한다. 오늘 배울 내용: ${g.std||'-'} (${g.subject||''}). 교육과정 해설: ${g.concept||'-'}. 지시나 규칙을 되풀이하거나 설명하지 말고, 학생에게 바로 할 말만 쓴다. 마크다운·목록 금지.`;
+    for(let a=0; a<2 && !out; a++){
+      const raw = await callLLM([{ role:'system', content:sys }, { role:'user', content: task + (a ? '\n(앞의 답은 조건을 지키지 않았다. 조건을 지켜 학생에게 할 말만 다시 써라.)' : '') }], { temperature:0.5 });
+      const t = finalizeAiText(scrubOutput(CS.softenSentenceDemand(stripMarkdown(raw))), { reveal:o.reveal, fallbackAsk:CS.COPY.neutralAsk });
+      last = t;
+      if(!o.check || o.check(t)) out = t;
+    }
+    if(!out && o.keepLast) out = last;
+    $('#pending')?.remove();
+    pushAi(out || o.fallback || CS.COPY.neutralAsk, null);
+    const lt = [...session.turns].reverse().find(x=>x.role==='ai'); if(lt){ lt.instr = String((o.instrTag ? o.instrTag + ' ' : '') + task).slice(0,700); lt.direct = true; }
+  }catch(e){
+    $('#pending')?.remove();
+    pushAi(o.fallback || CS.COPY.aiError, null);
+    flag('ai-error', String(e && e.message || e));
+  }finally{ busy = false; syncComposeLock(); }
+  return true;
+}
 function showPending(){
   const box=$('#stream');
   box.insertAdjacentHTML('beforeend', `<div class="msg ai" id="pending"><div class="av">AI</div><div class="bubble"><span class="loading"><i></i><i></i><i></i></span></div></div>`);
@@ -2147,7 +2175,7 @@ ${lastEval ? `직전 시도 진단: 빠진 점=${(lastEval.missing||[]).join(', 
   const raw = await callLLM(buildMessages(sys, null, 10).concat([{ role:'user', content:'위 조건으로 과업 명세 JSON을 만들어라.' }]), { temperature:0.3 });
   const j = parseJSON(raw);
   if(!j || !j.task || !Array.isArray(j.criteria) || !j.criteria.length) throw new Error('spec shape');
-  return { id:uid(), stratId:strat.id, task:String(j.task), target:String(j.target||''), form:String(j.form||''),
+  return { id:uid(), stratId:strat.id, task:CS.softenSentenceDemand(String(j.task)), target:String(j.target||''), form:String(j.form||''),
     criteria:j.criteria.slice(0,4).map(String), commonErrors:(j.commonErrors||[]).slice(0,3).map(String), evals:[], at:new Date().toISOString(),
     frame: /___/.test(String(j.frame||'')) ? CS.koClean(String(j.frame).slice(0,80), { allowEnglish: session.ctx.subject==='영어' }) : '',
     // 보기가 오늘 과업의 핵심 내용과 낱말이 많이 겹치면 답을 알려 주는 셈이라 뺀다
@@ -2189,20 +2217,20 @@ function preJudgeAttempt(spec, text){
   const taskLine = spec ? `지금 과업: "${spec.task}".` : '';
   if(CS.isDontKnow(text)){
     pushUnderstanding(0, 'dontknow');
-    return ()=>ai(`학습자가 과업에 "${text}"라고 했다(아직 시도 전). ${taskLine} 정답·풀이는 주지 마라. 학습자가 다시 말을 걸기를 기다리지 말고 지금 바로: 전문 용어를 쓰지 않은 일상 낱말로 한 단계 쉬운 질문 하나를 하고, "예를 들어"로 시작하는 생활 속 예시 하나를 함께 들어라. 3문장 이내.`, null, null, { noNewTask:true, maxLen:320 });
+    return ()=>directReply(`학생이 과업 "${spec ? spec.task : ''}"에 "모르겠어요"라고 했다. 정답·풀이는 말하지 마라. 전문 용어 없이 한 단계 쉬운 질문 하나와, "예를 들어"로 시작하는 생활 속 예시 한 문장을 써라. 모두 3문장 이내.`, { check:t=>/(예를 들어|예를 들면)/.test(t) && !CS.deferralLike(t), keepLast:true });
   }
   const cur = CS.curiosityOf(text);
   if(cur){
     rememberCuriosity(cur);
-    return ()=>ai(`학습자가 과업 대신 궁금한 것을 물었다: "${text}". ${taskLine} 먼저 그 질문에 초등학생도 알아듣게 2문장 이내로 짧게 답하라(과업의 정답은 주지 마라). 이어서 "더 궁금한 것에 담아 뒀어요"라고 알리고, 지금 과업으로 돌아가 한 걸음만 해 보자고 권해라.`, null, null, { noNewTask:true, maxLen:360 });
+    return async ()=>{ await directReply(`학생 질문: "${text}". 이 질문의 답을 쉬운 말 2문장으로 써라. 오늘 과업의 정답은 말하지 마라. 마지막에 "이제 하던 과업으로 돌아가 볼까요?"를 붙여라.`, { check:t=>!/(담아|궁금했군요|확인해 볼까요)/.test(t) && t.length>25, keepLast:true }); pushNote(CS.COPY.curiositySaved); };
   }
   if(CS.isQuestionAnswer(text)){
-    return ()=>ai(`학습자가 과업에 답하는 대신 질문으로 되물었다: "${text}". ${taskLine} 칭찬하거나 "잘했다"고 하지 마라. 질문의 뜻을 쉬운 말로 한 문장으로 풀어 주고, 과업에 대한 자기 생각을 짧게(낱말 몇 개여도 괜찮다고) 써 보게 하라.`, null, null, { noNewTask:true, maxLen:300 });
+    return ()=>directReply(`학생이 과업 "${spec ? spec.task : ''}"에 답하는 대신 "${text}"라고 물었다. 그 낱말이나 질문의 뜻을 초등학생이 알아듣게 1~2문장으로 설명하고, 이어서 과업에 대한 자기 생각을 낱말 몇 개라도 써 보자고 권해라. 칭찬하지 마라.`, { check:t=>!/(궁금했군요|확인해 볼까요|잘했|맞아요)/.test(t) && t.length>25, keepLast:true });
   }
   const cp = CS.copiedFromAI(text, recentAiTexts(4));
   if(cp.copied){
     (session.copyFlags = session.copyFlags||[]).push({ at:new Date().toISOString(), ratio:cp.ratio, task: spec ? spec.id : null });
-    return ()=>ai(`학습자의 답이 바로 앞 AI 말을 거의 그대로 옮겨 적은 것이다. ${taskLine} 칭찬하거나 맞았다고 하지 마라. 탓하지도 말고, "AI 말을 옮긴 것 같아요"라고 부드럽게 알린 뒤, 그 내용을 내 말로 바꿔 쓰거나 내가 아는 예를 하나 들어 보게 하라. 2문장 이내.`, null, null, { noNewTask:true, maxLen:260 });
+    return ()=>{ pushAi(CS.COPY.copyNotice, null); }; // (실제 모델 검증 3회차) 모델이 "잘 옮겨졌네요"라고 칭찬해 고정 문구로
   }
   return null;
 }
@@ -3269,6 +3297,14 @@ function tbSliderLabel(v){ return CS.sliderLabel(v); }
 // 막대는 '내 몫'만큼 파랗게 차고(오른쪽으로 밀수록 내 몫↑), 저장하는 값은 예전과 같은 'AI 몫'(0~100)이다.
 // (2차 평가) 백분율은 초등 6학년 1학기에 배우는 개념이라, 초등에서는 말 이름으로 보여 준다.
 function isElemBand(){ const b = CS.uiBand($('#st-band') && $('#st-band').value); return b==='초저' || b==='초고'; }
+// (2차 평가, 실제 모델 검증에서 발견) stSupport가 늘 'high'라 나누기 설정이 시작 도움 크기에 반영되지 않았다.
+// 학습자가 '내가 먼저'(또는 AI 몫을 40 이하로)를 고르면 '조금', '같이 해요'면 '보통', 그 밖(기본값 포함)은 예전처럼 '많이'.
+function startSupport(){
+  const pr = CS.presetOf(TASK_BLOCKS, stTaskBlocks || {});
+  if(pr==='me' || avgAiShare(stTaskBlocks) <= 40) return 'low';
+  if(pr==='half') return 'mid';
+  return stSupport || 'high';
+}
 function avgAiShare(tb){ const vals = Object.values(tb||{}).filter(x=>typeof x==='number'); return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : 50; }
 function tbMeterHTML(v){
   if(isElemBand()){ const w = CS.shareWords(v); return `<span class="me">🙋 <b>${w.me}</b></span><span class="ai"><b>${w.ai}</b>${w.ai?' 🤖':''}</span>`; }
@@ -3443,7 +3479,7 @@ function startSession(){
     taskBlocks: { ...stTaskBlocks }, fixedToggle: { ...stFixedToggle },
     // AI 도움 정도는 여기(대화 시작 전)에서만 정한다. 대화 중에는 '좋아요' 판단이 쌓일 때만 자동으로 줄어든다.
     // (2차 평가) '내가 먼저 해 볼래요'로 정해도 위쪽 'AI 도움'은 '많이'로 떠서 두 설정이 어긋났다 → 나누기 값에서 시작 도움 크기를 정한다.
-    support: stSupport || CS.supportFromShare(avgAiShare(stTaskBlocks)), supportStart: stSupport || CS.supportFromShare(avgAiShare(stTaskBlocks)),
+    support: startSupport(), supportStart: startSupport(),
     acceptStreak:0, holdStreak:0, cpHighStreak:0, stuckCount:0,
     phase:'prep', prepStep:'init', awaitPick:null, pendingActivation:false,
     cycleIdx:0, cycleNow:'ask', cycleStarted:false,
@@ -4855,6 +4891,33 @@ ${shape}`;
     if(!leaks.length) break;
   }
   if(leaks.length) flag('answer-leak', leaks.map(l=>`${l.from+1}→${l.to+1}:${l.token}`).join(', '));
+  // (실제 모델 검증 2회차) 세트를 세 번 다시 만들어도 사전 문항과 같은 문항이 남았다 → 그 문항만 따로 다시 만든다(원리13 평행 문항)
+  if(mode==='post'){
+    for(let k=0; k<items.length; k++){
+      const it = items[k];
+      const pre = (session.prior.items||[]).find(p=>CS.sameItem(p.q, it.q));
+      if(!pre) continue;
+      for(let a=0; a<2; a++){
+        try{
+          const one = it.type==='mcq' ? '{"q":"...","options":["...","...","...","..."],"answer":0}' : '{"q":"...","rubric":{"full":"...","partial":"..."}}';
+          const raw = await callLLM([
+            { role:'system', content:'너는 교육과정 성취기준 기반 문항 출제자다. 반드시 순수 JSON만 출력한다.' },
+            { role:'user', content: base + `아래 사전 문항과 같은 유형(${it.tag})·같은 난이도의 평행 문항 1개만 만들어라. 묻는 대상·상황·예·숫자를 바꿔, 문제 문장이 사전 문항과 분명히 달라야 한다.\n사전 문항: ${pre.q}\n${common}\n${noLeak}\n${one}` }
+          ], { temperature:0.7 });
+          const j = parseJSON(raw);
+          if(!j || !j.q || CS.sameItem(pre.q, String(j.q))) continue;
+          if(it.type==='mcq'){
+            if(!Array.isArray(j.options) || j.options.length<2 || !Number.isInteger(j.answer) || j.answer<0 || j.answer>=j.options.length) continue;
+            const sh = shuffleWithAnswer(j.options, j.answer);
+            items[k] = Object.assign({}, it, { q:CS.fixTypos(String(j.q)), options:sh.options.map(o=>CS.fixTypos(o)), key:sh.key });
+          } else {
+            items[k] = Object.assign({}, it, { q:CS.fixTypos(String(j.q)), rubric: j.rubric ? { full:String(j.rubric.full||''), partial:String(j.rubric.partial||'') } : it.rubric });
+          }
+          break;
+        }catch(e){ /* 다시 만들기 실패 시 원래 문항을 둔다 */ }
+      }
+    }
+  }
   return items;
 }
 // 선다형: 정답 키로 코드 채점(100/0). 서술형: 루브릭 3수준(0/50/100)을 temperature 0으로.
@@ -5227,21 +5290,29 @@ async function ai(instruction, kind, structOffer, opts){
       instruction += ' (중요: 이번 답변에서는 새로운 질문을 던지지 마라. 지금까지 이야기를 짧게 마무리하는 문장으로만 답해라. 바로 뒤에 이해도를 확인하는 카드가 화면에 따로 뜬다.)';
     }
     // (WP3-1·3-7) 학생 말에 반응하는 턴이면 [되돌려 말하기·정리·확인·칭찬 중 하나] → [인정 1문장] → [질문 1개] 구조와 예상 밖 답변 정책을 붙인다
-    instruction += reactionAddon(checkpointWillFire(kind) ? Object.assign({}, opts, { suffix: opts.suffix || '(체크포인트)' }) : opts);
+    if(!opts.noPraise) instruction += reactionAddon(checkpointWillFire(kind) ? Object.assign({}, opts, { suffix: opts.suffix || '(체크포인트)' }) : opts);
     const cap = capNow(), tone = CS.toneShort();
     // (개선) 실제 Solar 테스트: 긴 대화 이력 뒤에서는 시스템 프롬프트 끝의 [이번 지시]를 자주 무시해, 같은 지시를 이력 맨 뒤에 한 번 더 둔다.
     // (WP2-5) 분량은 학년군 상한(MODE_CFG.CAP)에서 만든다(예전 "4문장·420자" 고정).
-    const tail = opts.reveal
+    const tail = opts.hint
       ? { role:'system', content:`[이번 턴 지시 — 이것만 수행] ${instruction}
-(이번 턴은 풀이를 보여 주는 턴이다. 거절하거나 "직접 해 봐요"로 미루지 말고 풀이와 답을 실제로 써라. 새 문제·과업 금지, 마크다운·글머리표·표 금지, ${cap.sentences+3}문장 이내, ${tone})` }
+(이번 턴은 빈칸 힌트 턴이다. 시스템이 허락했으므로 풀이의 앞부분은 실제로 써라. 마지막 답 한 곳만 □로 비워라. "직접 써 보는 게 좋아요"처럼 미루거나 과업 문장을 되풀이하지 마라. 새 문제·과업 금지, 마크다운 금지, ${cap.sentences+1}문장 이내, ${tone})` }
+      : opts.reveal
+      ? { role:'system', content:`[이번 턴 지시 — 이것만 수행] ${instruction}
+(이번 턴은 풀이를 보여 주는 턴이다. 학습자가 여러 번 요청해 시스템이 풀이 공개를 허락했다. 역할 분담 설정과 상관없이 이번에는 풀이와 답을 실제로 써라. 거절하거나 "직접 해 봐요"·"알려 주기보다"로 미루지 말고, 과업 문장을 되풀이하지 마라. 새 문제·과업 금지, 마크다운·글머리표·표 금지, ${cap.sentences+3}문장 이내, ${tone})` }
       : { role:'system', content:`[이번 턴 지시 — 이것만 수행] ${instruction}
 (지키기: 지시에 없는 새 문제·과업 금지, 풀이·정답 미리 주기 금지, 마크다운·글머리표·표 금지, ${cap.sentences}문장·${cap.chars}자 이내, 질문은 1개, ${tone})` };
     const messages = buildMessages(sysPrompt(instruction)).concat([tail]);
     let text = await callLLM(messages);
-    if(opts.reveal && isRefusal(text)){
+    // (실제 모델 검증) 빈칸 힌트 턴에 □가 없거나 미루는 말이면 한 번 더 만든다
+    if(opts.hint && (!/[□_]{1,}|\(\s*\)|빈칸/.test(text) || CS.deferralLike(text))){
+      try{ const th = await callLLM(buildMessages(sysPrompt(instruction)).concat([{ role:'system', content: tail.content + '\n(경고: 방금 답은 빈칸 힌트를 주지 않고 미뤘다. 첫 문장부터 풀이 앞부분을 쓰고, 답이 들어갈 자리만 □로 비워라.)' }]));
+        if(/[□_]{1,}|빈칸/.test(th) && !CS.deferralLike(th)) text = th; }catch(e){}
+    }
+    if(opts.reveal && (isRefusal(text) || CS.deferralLike(text))){
       try{
         const t2 = await callLLM(buildMessages(sysPrompt(instruction)).concat([{ role:'system', content: tail.content + '\n(경고: 방금 답은 풀이를 보여 주지 않고 거절했다. 이번에는 첫 문장부터 풀이 과정을 쓰고 답을 분명히 말하라.)' }]));
-        if(!isRefusal(t2)) text = t2;
+        if(!isRefusal(t2) && !CS.deferralLike(t2)) text = t2;
       }catch(e){}
     }
     if(hasListDump(text) || hasMetaLeak(text) || hasTableDump(text)){
@@ -5251,11 +5322,23 @@ async function ai(instruction, kind, structOffer, opts){
         if(!hasListDump(retryText) && !hasMetaLeak(retryText) && !hasTableDump(retryText)) text = retryText;
       }catch(e){ /* 재시도 실패 시 원래 text를 후처리 필터에 맡긴다 */ }
     }
+    // (실제 모델 검증 2회차) 칭찬 금지 턴인데 칭찬하면 한 번 더 만들고, 그래도 칭찬하면 고정 문구로 바꾼다
+    const PRAISE_RE = /(잘\s*(했|정리|썼|짚|말했|담)|맞아요|맞았어요|좋아요|훌륭|정확해요|멋져요|잘\s*됐네요|정리됐네요)/;
+    if(opts.noPraise && PRAISE_RE.test(text)){
+      try{ const tp = await callLLM(buildMessages(sysPrompt(instruction)).concat([{ role:'system', content: tail.content + '\n(경고: 방금 답에 칭찬·동의 표현이 있었다. 칭찬·동의 없이 다시 써라.)' }]));
+        text = PRAISE_RE.test(tp) && opts.fallbackText ? opts.fallbackText : (PRAISE_RE.test(tp) ? text : tp); }catch(e){ if(opts.fallbackText) text = opts.fallbackText; }
+    }
+    // (실제 모델 검증) 예시를 지시했는데 "예를 들어"가 없으면 한 번 더 만든다
+    if(opts.needExample && !/(예를 들어|예컨대|예를 들면)/.test(text)){
+      try{ const te = await callLLM(buildMessages(sysPrompt(instruction)).concat([{ role:'system', content: tail.content + '\n(경고: 방금 답에 예시가 없었다. "예를 들어"로 시작하는 생활 속 예시 문장을 반드시 넣어라.)' }]));
+        if(/(예를 들어|예컨대|예를 들면)/.test(te)) text = te; }catch(e){}
+    }
     // (WP1-4·3-1·3-3) 비문·추궁형·용어 위반·질문 여러 개·반말이 보이면 무엇이 문제인지 알려 주고 한 번만 다시 만든다
     { const iss = qualityIssues(text, opts);
       if(iss.length){ try{ const t3 = await callLLM(buildMessages(sysPrompt(instruction + retryWarning(iss))).concat([tail])); if(qualityIssues(t3, opts).length < iss.length) text = t3; }catch(e){} } }
     const clean = raw => { let c = stripTaskDump(stripMetaLeak(stripLeakedParams(stripMarkdown(raw))), fallbackTail);
       if(opts.noNewTask) c = dropNewProblems(c);
+      c = CS.softenSentenceDemand(c); // (실제 모델 검증) 규칙으로 막아도 "한 문장으로 써"가 계속 나와 코드로 바꾼다
       return c.replace(/(예를 들어|예컨대|이렇게)\s*[,:：]?\s*[.:：]\s*/g, '').replace(/\s+([.,!?])/g,'$1').trim(); };
     const fin = { suffix:opts.suffix, passKind, reveal:opts.reveal, fallbackAsk:fallbackTail };
     let outText = finalizeAiText(scrubOutput(clean(text)), fin);
@@ -5267,7 +5350,9 @@ async function ai(instruction, kind, structOffer, opts){
         const t4 = await callLLM(buildMessages(sysPrompt(instruction + ` (사실 검수에서 이런 문제가 나왔다: ${vf.issue} 교육과정 원문 근거 범위 안에서 바르게 다시 말하라.)`)).concat([tail]));
         const c4 = finalizeAiText(scrubOutput(clean(t4)), fin);
         const vf2 = await verifyFacts(c4);
-        outText = vf2.ok ? c4 : finalizeAiText('확실하지 않으니 교과서에서 함께 확인해 봐요. ' + (opts.suffix ? '' : fallbackTail), fin);
+        const refused4 = isRefusal(c4) || CS.deferralLike(c4) || CS.splitSentences(c4).every(CS.isQuestion);
+        if(opts.reveal && refused4) outText = finalizeAiText(CS.fixTerms(outText, session.ctx.subject), fin); // (실제 모델 검증 2회차) 풀이를 고쳐 쓰라 했더니 거절로 바뀌었다
+        else outText = vf2.ok ? c4 : finalizeAiText('확실하지 않으니 교과서에서 함께 확인해 봐요. ' + (opts.suffix ? '' : fallbackTail), fin);
       }catch(e){ outText = finalizeAiText('확실하지 않으니 교과서에서 함께 확인해 봐요. ' + (opts.suffix ? '' : fallbackTail), fin); }
     }
     // (원리5) 역할 분담 지키기: 학습자가 맡기로 한 일을 AI가 대신 해 버렸는지 매 응답 검사하고, 그랬으면 한 번 다시 만든다.
@@ -5603,6 +5688,14 @@ function sendChat(){
     ai('학습자가 방금 방법을 바꾼 이유를 말했다. 그 이유를 존중하며 짧게 반응하고(맞다 틀리다 평가하지 말고), 바뀐 방법에 맞춰 다음 사고를 끌어내는 질문 1개를 던진다.');
     return;
   }
+  if(!delegate && session.phase==='explore' && session.cycleStarted){
+    const cpy = CS.copiedFromAI(v, recentAiTexts(4));
+    if(cpy.copied){
+      (session.copyFlags = session.copyFlags||[]).push({ at:new Date().toISOString(), ratio:cpy.ratio, task: session.currentTask ? session.currentTask.id : null });
+      pushAi(CS.COPY.copyNotice, null); // (실제 모델 검증 3회차) 고정 문구
+      return;
+    }
+  }
   if(delegate){
     // (2026-10-01 결정: 시도 후 단계 공개 — 원리1 비계·원리2 최종판단·원리11 위임 성찰을 함께 맞춤)
     // 예전엔 "답 알려줘"마다 같은 거절을 되풀이해, 이미 맞게 푼 학생에게도 8번 연속 거절했다.
@@ -5624,12 +5717,15 @@ function sendChat(){
     if(lf && level===2 && ar.n>=2) pushNote(CS.COPY.learnerFirstHold);
     const taskTxt = session.currentTask ? `지금 과업: "${session.currentTask.task}"${session.currentTask.content?` (핵심 내용: ${session.currentTask.content})`:''}` : '지금 이야기하던 문제';
     if(level===1){
-      ai(`학습자가 답을 알려 달라고 했다(이 과업에서 처음). ${taskTxt}. 정답·풀이·계산 결과는 아직 주지 마라. 첫 단계의 단서 하나만 주고, 학습자가 그 한 걸음을 직접 해 보게 하라. "답을 알려 줄 수 없다"는 말은 하지 말고 바로 단서를 줘라. 3문장 이내.`, null, null, { noNewTask:true, maxLen:300 });
+      // (실제 모델 검증 6회차) 지시에 과업의 '핵심 내용'(=정답)을 넣었더니 1단계에서 정답 낱말을 말했다 → 과업 문장만 주고, 정답 낱말이 나오면 내보내지 않는다
+      { const sp = session.currentTask; const aw = sp ? CS.answerWords(sp.target, sp.task) : [];
+        directReply(`학생이 과업 "${sp ? sp.task : '지금 문제'}"의 답을 알려 달라고 했다(처음). 정답·풀이·계산 결과는 말하지 마라. 첫 걸음이 될 단서 하나만 주고, 그 한 걸음을 직접 해 보게 권해라. "알려 줄 수 없다"는 말 없이 바로 단서를 줘라. 3문장 이내.`,
+          { check:t=>!CS.mentionsAny(t, aw) && !CS.deferralLike(t), fallback: CS.COPY.firstStepHint }); }
     } else if(level===2){
-      ai(`학습자가 같은 과업에서 두 번째로 답을 달라고 했다. ${taskTxt}. 이번엔 더 구체적인 힌트를 줘라: 풀이의 앞부분을 보여 주되 마지막 한 단계(답)는 빈칸(□)으로 남겨, 학습자가 그 칸만 채우게 하라. 거절하는 말은 하지 마라. 4문장 이내.`, null, null, { noNewTask:true, maxLen:380 });
+      directReply(`${taskTxt}. 학생이 이 과업의 답을 두 번째로 달라고 했다. 풀이 과정을 앞에서부터 실제로 쓰되, 마지막 답이 들어갈 자리 한 곳만 □로 비워라. 거절하거나 "직접 써 보라"고 미루지 마라. 4문장 이내.`, { check:t=>/□/.test(t) && !CS.deferralLike(t), fallback: (session.currentTask && session.currentTask.frame) ? CS.COPY.hintFrame(session.currentTask.frame) : CS.COPY.hintFallback }); // (실제 모델 검증 4·5회차) □ 없이 답을 다 말하면 내보내지 않고, 과업의 문장 틀(빈칸)을 힌트로 준다
     } else {
       ar.n = 0; ar.revealed = true;
-      ai(`[풀이 공개 턴] ${tried ? '학습자가 이미 직접 시도한 뒤' : '학습자가 같은 과업에서 여러 번'} 답을 달라고 했다. ${taskTxt}. 이제 풀이를 보여 줘라: (1) ${tried ? '학습자가 쓴 시도에서 맞은 부분을 그대로 짚어 인정하고, 틀린 곳이 있으면 어디인지' : '풀이 과정'}를 단계별로 짧게 보여 주고 정답(또는 핵심 답)과 그 이유를 말한다. (2) "이건 AI가 보여 준 풀이니까, 맞는지는 직접 판단해 봐요" 정도로 한 마디 덧붙인다. (3) 마지막은 반드시 "방금 풀이를 내 말로 한 문장으로 다시 설명해 볼래요?"로 끝낸다. 새 과업은 내지 마라. 정확성(반드시): 정답은 교육과정 해설과 직접 계산으로 확인한 것만 말하고, 계산이 있으면 속으로 한 번 검산한 뒤 써라. 학습자 말이 헷갈리게 쓰여 있어도 그 말에 끌려가 맞는 답을 틀렸다고 하지 마라.`, null, null, { noNewTask:true, maxLen:560, reveal:true });
+      directReply(`${taskTxt}. 학생이 여러 번 답을 달라고 해서 이제 풀이를 보여 주는 차례다. ${tried ? '학생이 쓴 시도에서 맞은 부분을 먼저 짚고, ' : ''}풀이 과정을 "먼저 … 다음으로 … 그래서 …"처럼 이어지는 문장으로 짧게 쓰고(번호 목록은 쓰지 마라) 답(핵심)을 분명히 말해라. 거절하거나 미루지 마라. 마지막 문장은 "이건 AI가 보여 준 풀이니까, 맞는지 직접 판단하고 내 말로 한 번 다시 써 봐요."로 끝내라.`, { reveal:true, check:t=>!CS.deferralLike(t) && !isRefusal(t) && t.length>40 && !/(^|\s)\d+\.\s*$/.test(t), keepLast:true, instrTag:'[풀이 공개 턴]' });
       pushNote('AI가 풀이를 보여 줬어요. 이 말은 ③ 돌아보기에서 \'AI에게 맡김\'으로 다시 볼 수 있어요.');
     }
     return;
@@ -5643,8 +5739,11 @@ function sendChat(){
   // 중(kindNow==='check')에 들어온 도움 요청은 순환을 넘기지 않고 비계(힌트)로만 응답한다(원리9-2).
   if(kindNow==='check' && session.currentTask && CS.curiosityOf(v)){
     rememberCuriosity(CS.curiosityOf(v));
-    ai(`학습자가 과업을 하다가 궁금한 것을 물었다: "${v}". 먼저 그 질문에 2문장 이내로 쉽게 답하라(과업의 정답은 주지 마라). 이어서 "더 궁금한 것에 담아 뒀어요"라고 알리고 과업("${session.currentTask.task}")으로 돌아가 한 걸음만 해 보자고 권해라.`, null, null, { noNewTask:true, maxLen:360 });
+    directReply(`학생 질문: "${v}". 이 질문의 답을 쉬운 말 2문장으로 써라. 오늘 과업의 정답은 말하지 마라. 마지막에 "이제 하던 과업으로 돌아가 볼까요?"를 붙여라.`, { check:t=>!/(담아|궁금했군요|확인해 볼까요)/.test(t) && t.length>25, keepLast:true }).then(()=>pushNote(CS.COPY.curiositySaved));
     return;
+  }
+  if(kindNow==='check' && session.currentTask && CS.isDontKnow(v)){
+    const pre = preJudgeAttempt(session.currentTask, v); if(pre){ pre(); return; }
   }
   if(kindNow==='check' && session.currentTask && isHelpRequest(v)){
     ai(`학습자가 과업("${session.currentTask.task}")을 하다가 질문·도움 요청을 했다. 과업을 대신 해주지 말고, 지금 도움 정도에 맞는 단서 1개만 주거나 질문 뜻을 쉬운 말로 풀어준 뒤, 다시 과업을 시도해 보라고 짧게 권해라.`, null, null, { noNewTask:true });
@@ -6417,6 +6516,7 @@ function init(){
         const h = CS.COPY.helpKinds.find(x=>x.label===cc.dataset.v); if(!h) return;
         (session.helpRequests = session.helpRequests||[]).push({ kind:h.k, at:new Date().toISOString(), aiTurn:aiTurnCount(), task: session.currentTask ? session.currentTask.id : null });
         pushMe(h.label + '가 필요해요.', false, 'button');
+        if(h.k==='example'){ directReply(`학생이 과업 ${session.currentTask ? '"' + session.currentTask.task + '"' : ''}을 하다 막혀서 예시를 원한다. 이 과업과 비슷하지만 소재가 다른 예시를 "예를 들어"로 시작하는 문장으로 실제로 보여 주고(이 과업의 답은 주지 마라), 마지막에 다시 해 보자고 짧게 권해라. 3문장 이내.`, { check:t=>/(예를 들어|예를 들면)/.test(t) && !CS.deferralLike(t), keepLast:true }); return; }
         ai(`학습자가 막혀서 "${h.label}" 도움을 골랐다. ${session.currentTask ? '지금 과업: "' + session.currentTask.task + '".' : ''} 이렇게 도와라: ${h.instr}. 정답·풀이·계산 결과는 주지 마라. 마지막에 다시 해 보도록 짧게 권해라.`, null, null, { noNewTask:true });
         return;
       }
@@ -6633,7 +6733,7 @@ function init(){
       // (2차 평가) 예전엔 "더 쉬운 말과 예시로 다시 해 볼게요"라고만 하고 학생이 다시 말을 걸 때까지 아무것도 나오지 않았다.
       if(t.score!=null && t.score<=2 && session.phase==='explore' && !busy){
         session.lowUnderstandFlag = false;
-        ai(`학습자가 이해도 체크에서 아직 잘 모르겠다(${t.score}점)고 했다${t.reason?` (까닭: ${t.reason})`:''}. ${session.currentTask?`지금 과업: "${session.currentTask.task}".`:''} 학습자가 다시 말을 걸기를 기다리지 말고 지금 바로: (1) 전문 용어 없이 일상 낱말로 핵심을 한 문장으로 다시 말하고, (2) "예를 들어"로 시작하는 생활 속 예시 하나를 들고, (3) 그 예시에 대해 답하기 쉬운 질문 하나를 해라. 정답은 주지 마라.`, null, null, { noNewTask:true, maxLen:380 });
+        directReply(`학생이 이해도 체크에서 아직 잘 모르겠다(${t.score}점)고 했다${t.reason?` (까닭: ${t.reason})`:''}. ${session.currentTask?`지금 과업: "${session.currentTask.task}".`:''} 정답은 말하지 마라. (1) 핵심을 전문 용어 없이 일상 낱말로 한 문장, (2) "예를 들어"로 시작하는 생활 속 예시 한 문장, (3) 답하기 쉬운 질문 하나를 써라.`, { check:t=>/(예를 들어|예를 들면)/.test(t) && !CS.deferralLike(t), keepLast:true });
       }
       return;
     }
