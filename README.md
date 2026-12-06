@@ -61,6 +61,7 @@ v31에서 추가한 교사용 관리 화면(`teacher.html`, `api/teacher.js`)과
 > 2026-10-30 확인: 평가 안내문 주소 **metacog-chatbot.vercel.app**가 저장소 최신 판(`d6459e0`)과 같고, 아래 주소는 옛 판이다. 재평가 때는 배포 주소를 하나로 맞춘다(`docs/repro.md`).
 
 - **정식 서비스 (Vercel)** — **https://repo-gilt-sigma.vercel.app**
+- **Cloudflare Pages로 배포하기** — Vercel이 막혔을 때: [`docs/deploy-cloudflare.md`](docs/deploy-cloudflare.md) (같은 서버 코드, 환경변수만 옮기면 됨. 점검: 배포 주소 + `/api/health`)
   프론트엔드 + 서버리스 API(`/api/*`) + Google Sheets 저장소가 한 배포에 함께 있음.
 - GitHub Pages(`byeongjunpark.github.io/cognitivestragegy_chatbot`)는 정적 호스팅이라 `/api` 백엔드를 실행할 수 없어, 접속 시 위 Vercel 주소로 자동 리다이렉트됩니다.
 

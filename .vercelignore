@@ -3,3 +3,7 @@ tools/
 *.py
 requirements.txt
 __pycache__/
+functions/
+cf/
+wrangler.toml
+dist/

@@ -48,3 +48,8 @@ Desktop.ini
 
 # (2026-10) 브라우저 라이브러리는 추적한다(위의 파이썬 lib/ 무시 규칙 예외)
 !js/lib/
+
+# Cloudflare Pages 빌드 결과
+dist/
+.wrangler/
+.dev.vars

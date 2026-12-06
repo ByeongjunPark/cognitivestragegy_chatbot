@@ -1,0 +1,9 @@
+# Cloudflare Pages 설정 (Vercel 대신 쓸 때). 자세한 순서는 docs/deploy-cloudflare.md
+name = "metacog-chatbot"
+pages_build_output_dir = "dist"
+# api/*.js 가 node:crypto·node:zlib·Buffer·process.env 를 쓴다
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 비밀값(UPSTAGE_API_KEY, AUTH_SECRET, GOOGLE_PRIVATE_KEY 등)은 여기에 적지 말고
+# Cloudflare 대시보드 → 프로젝트 → Settings → Variables and Secrets 에 "Secret"으로 넣는다.

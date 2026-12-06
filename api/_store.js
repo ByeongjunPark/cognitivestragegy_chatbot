@@ -19,7 +19,8 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 
-export const SECRET = process.env.AUTH_SECRET || '';
+// (Cloudflare 지원) 환경변수는 요청 때 process.env로 옮겨지므로(cf/adapt.js), 불러올 때 한 번 읽어 두지 말고 쓸 때마다 읽는다.
+const secret = () => process.env.AUTH_SECRET || '';
 // (v28) 저장소를 둘 중 하나로 쓸 수 있다. Google 시트 설정(3개 변수)이 있으면 시트, 없으면
 // Upstash Redis(Vercel 대시보드 Storage → Upstash Redis 연결 시 KV_REST_API_URL/TOKEN 또는
 // UPSTASH_REDIS_REST_URL/TOKEN이 자동 등록됨). 새로 배포하는 사람이 서비스 계정 없이도 쓸 수 있게 하려는 것.
@@ -32,7 +33,7 @@ export function ready() {
     store: hasSheets() || hasRedis(),
     backend: hasSheets() ? 'sheets' : hasRedis() ? 'redis' : null,
     vision: hasSheets(),
-    secret: !!SECRET
+    secret: !!secret()
   };
 }
 async function redisCmd(args) {
@@ -246,9 +247,19 @@ async function sheets_kvDel(key) {
 }
 
 // ---------- 그림 비밀번호 해시 (Node 내장 crypto만 사용) ----------
+// (Cloudflare 지원) 반복 횟수 120,000은 Workers 무료 플랜의 요청당 CPU 한도(10ms)를 넘을 수 있다.
+// PIN_ITERATIONS 환경변수를 두면 새로 만드는 계정부터 그 횟수로 해시하고, 횟수를 salt 앞에 "i20000$"처럼 적어 둔다.
+// 예전 계정(salt에 횟수 표시가 없음)은 그대로 120,000으로 확인한다.
+const LEGACY_ITER = 120000;
+function iterOf(salt) { const m = /^i(\d{4,7})\$/.exec(String(salt || '')); return m ? Number(m[1]) : LEGACY_ITER; }
 export function hashPin(pin, salt) {
-  const s = salt || crypto.randomBytes(16).toString('hex');
-  const h = crypto.pbkdf2Sync(String(pin), s, 120000, 32, 'sha256').toString('hex');
+  let s = salt;
+  if (!s) {
+    const want = Number(process.env.PIN_ITERATIONS) || LEGACY_ITER;
+    const hex = crypto.randomBytes(16).toString('hex');
+    s = want === LEGACY_ITER ? hex : `i${Math.max(10000, Math.min(1000000, want))}$${hex}`;
+  }
+  const h = crypto.pbkdf2Sync(String(pin), s, iterOf(s), 32, 'sha256').toString('hex');
   return { h, s };
 }
 export function verifyPin(pin, salt, hash) {
@@ -266,15 +277,15 @@ const unb64u = (s) => Buffer.from(s, 'base64url').toString('utf8');
 export function makeToken(nickname, days = TOKEN_DAYS_DEFAULT) {
   const exp = Date.now() + days * 864e5;
   const head = b64u(nickname) + '.' + exp;
-  const sig = crypto.createHmac('sha256', SECRET).update(head).digest('base64url');
+  const sig = crypto.createHmac('sha256', secret()).update(head).digest('base64url');
   return head + '.' + sig;
 }
 export function readToken(tok) {
-  if (!tok || !SECRET) return null;
+  if (!tok || !secret()) return null;
   const p = String(tok).split('.');
   if (p.length !== 3) return null;
   const head = p[0] + '.' + p[1];
-  const expect = crypto.createHmac('sha256', SECRET).update(head).digest('base64url');
+  const expect = crypto.createHmac('sha256', secret()).update(head).digest('base64url');
   const a = Buffer.from(p[2]);
   const b = Buffer.from(expect);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
