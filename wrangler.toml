@@ -1,9 +1,26 @@
-# Cloudflare Pages 설정 (Vercel 대신 쓸 때). 자세한 순서는 docs/deploy-cloudflare.md
-name = "metacog-chatbot"
-pages_build_output_dir = "dist"
+# Cloudflare Workers 설정 (Vercel 대신 쓸 때). 자세한 순서는 docs/deploy-cloudflare.md
+# 대시보드에서 저장소를 연결하면 기본 배포 명령 `npx wrangler deploy`가 이 파일을 읽는다.
+# name은 Cloudflare 대시보드의 Worker 이름과 같아야 한다(다르면 배포 로그에 이름 불일치 오류가 난다).
+name = "cognitivestragegy-chatbot"
+main = "cf/worker.js"
 # api/*.js 가 node:crypto·node:zlib·Buffer·process.env 를 쓴다
 compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
+# 대시보드에서 넣은 환경변수(Text)를 배포 때 지우지 않는다(Secret은 원래 유지됨)
+keep_vars = true
+
+# 배포 직전에 학생 화면 파일만 dist/로 모은다(서버 코드·도구는 웹에 올리지 않음)
+[build]
+command = "node scripts/build-pages.mjs"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# /api/* 는 항상 Worker가 먼저 처리한다
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true
 
 # 비밀값(UPSTAGE_API_KEY, AUTH_SECRET, GOOGLE_PRIVATE_KEY 등)은 여기에 적지 말고
-# Cloudflare 대시보드 → 프로젝트 → Settings → Variables and Secrets 에 "Secret"으로 넣는다.
+# Cloudflare 대시보드 → Worker → Settings → Variables and Secrets 에 "Secret"으로 넣는다.

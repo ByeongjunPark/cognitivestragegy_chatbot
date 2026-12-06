@@ -4,22 +4,24 @@ Vercel 대신 Cloudflare Pages에 올리는 방법이다. 서버 코드(`api/*.j
 
 ## 1. 프로젝트 만들기 (대시보드, 한 번만)
 
-1. [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**
+요즘 Cloudflare 화면에서 저장소를 가져오면 **Workers** 프로젝트가 만들어진다. 저장소는 이 방식에 맞춰져 있다(`wrangler.toml`의 `main = "cf/worker.js"`).
+
+1. [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Import a repository**(Git 연결)
 2. GitHub 저장소 `cognitivestragegy_chatbot`를 고른다.
-3. 빌드 설정
+3. 설정은 기본값 그대로 둔다.
    | 항목 | 값 |
    |---|---|
-   | Production branch | `main` |
-   | Framework preset | None |
-   | Build command | `node scripts/build-pages.mjs` |
-   | Build output directory | `dist` |
-4. **Save and Deploy**. 이후 `main`에 푸시할 때마다 자동으로 다시 배포된다.
+   | Build command | (비워 둠 — `wrangler.toml`의 `[build]`가 `node scripts/build-pages.mjs`를 알아서 실행) |
+   | Deploy command | `npx wrangler deploy` (기본값) |
+4. **Deploy**. 이후 `main`에 푸시할 때마다 자동으로 다시 배포된다.
 
-`wrangler.toml`에 `nodejs_compat` 플래그와 호환 날짜(2025-04-01)가 들어 있어 따로 설정하지 않아도 된다. 대시보드에서 플래그를 따로 물으면 `nodejs_compat`을 넣는다.
+- Worker 이름은 `wrangler.toml`의 `name`(`cognitivestragegy-chatbot`)과 같게 둔다. 대시보드에서 다른 이름으로 만들었고 배포 로그에 이름이 다르다는 오류가 나면, `wrangler.toml`의 `name`을 대시보드 이름으로 바꿔 푸시한다.
+- 빌드 로그에 `pip install`(파이썬 패키지 설치)이 길게 나오는 것은 저장소의 `requirements.txt`(옛 파이썬 버전용) 때문이며 배포에는 영향이 없다.
+- (Pages로 만든 경우) Build command `node scripts/build-pages.mjs`, Build output directory `dist`. `functions/api/*.js`가 같은 서버 코드를 쓴다.
 
 ## 2. 환경변수 넣기
 
-**Settings → Variables and Secrets**에서 **Production**에 넣는다(비밀값은 *Secret*으로). Vercel에 넣어 두었던 값을 그대로 옮기면 된다.
+Worker 화면 → **Settings → Variables and Secrets** → **+ Add**로 하나씩 넣는다(비밀값은 *Secret*으로). Vercel에 넣어 두었던 값을 그대로 옮기면 된다.
 
 | 이름 | 필수 | 내용 |
 |---|---|---|
@@ -31,7 +33,7 @@ Vercel 대신 Cloudflare Pages에 올리는 방법이다. 서버 코드(`api/*.j
 
 - 같은 시트·같은 Upstash를 쓰면 **기존 계정과 학습 기록이 그대로** 보인다.
 - Upstash를 Vercel 연동(Marketplace)으로 만들었다면 [console.upstash.com](https://console.upstash.com)에 같은 계정으로 들어가 DB의 REST URL·토큰을 확인한다. Vercel이 막혀도 DB는 Upstash에 남아 있다(Vercel 쪽에서 지우지 않았다면).
-- 값을 넣은 뒤에는 **Deployments → 최신 배포 → Retry deployment**로 다시 배포해야 반영된다.
+- Secret은 저장하는 즉시 반영된다. 반영이 안 되면 **Deployments**에서 다시 배포한다.
 
 ## 3. 무료 플랜 주의 (CPU 10ms)
 
@@ -43,7 +45,7 @@ Cloudflare 무료 플랜은 요청 하나당 CPU 시간을 **10ms**로 제한한
 
 ## 4. 배포 확인
 
-배포 주소(예: `https://metacog-chatbot.pages.dev`) 뒤에 `/api/health`를 붙여 연다.
+배포 주소(예: `https://cognitivestragegy-chatbot.<계정>.workers.dev`) 뒤에 `/api/health`를 붙여 연다.
 
 ```json
 {"ok":true,"store":"sheets","authSecret":"설정됨","upstageKey":"설정됨","pinIterations":120000,
@@ -59,19 +61,20 @@ Cloudflare 무료 플랜은 요청 하나당 CPU 시간을 **10ms**로 제한한
 ```bash
 npm run build:pages            # dist/ 만들기(학생 화면에 필요한 파일만)
 npx wrangler login             # 처음 한 번
-npx wrangler pages deploy      # wrangler.toml의 dist/를 올림
+npx wrangler deploy            # 빌드(dist/) 후 Worker로 올림
 ```
 
-로컬 실행: 저장소 루트에 `.dev.vars`(커밋 금지, `.gitignore`에 있음)를 만들고 위 환경변수를 `이름=값`으로 적은 뒤 `npm run dev:pages` → http://127.0.0.1:8788
+로컬 실행: 저장소 루트에 `.dev.vars`(커밋 금지, `.gitignore`에 있음)를 만들고 위 환경변수를 `이름=값`으로 적은 뒤 `npx wrangler dev` → http://127.0.0.1:8787
 
 ## 6. 구성
 
 | 파일 | 역할 |
 |---|---|
-| `functions/api/{auth,chat,data,ocr}.js` | Cloudflare 라우트. `api/*.js`(Vercel과 같은 코드)를 불러 쓴다 |
-| `functions/api/health.js` | 배포 점검(설정 여부·런타임 기능) |
+| `cf/worker.js` | Workers 진입점: `/api/*`는 `api/*.js`(Vercel과 같은 코드), 나머지는 `dist/` 정적 파일 |
+| `functions/api/{auth,chat,data,ocr}.js` | (Pages로 만든 경우) 같은 `api/*.js`를 부르는 라우트 |
+| `cf/health.js` | `/api/health` 배포 점검(설정 여부·런타임 기능) |
 | `cf/adapt.js` | Cloudflare Request ↔ Vercel req/res 변환, 환경변수를 `process.env`로 |
 | `scripts/build-pages.mjs` | `index.html`·`js/`·`data/`·`curriculum_standards.js`만 `dist/`로 복사(서버 코드·도구는 웹에 올리지 않음) |
-| `wrangler.toml` | 출력 폴더·`nodejs_compat`·호환 날짜 |
+| `wrangler.toml` | Worker 이름·진입점·정적 파일 폴더·배포 전 빌드·`nodejs_compat` |
 
-검증(2026-12-06): Cloudflare 로컬 런타임(`wrangler pages dev`, workerd)에서 가입·중복 가입 거절·비밀번호 틀림·로그인·기록 저장·`sendBeacon` 임시 저장·gzip 응답 읽기·`/api/chat`의 Upstage 전달을 확인했다. 연결층과 비밀번호 호환은 `tests/cf-adapt.test.mjs`.
+검증(2026-12-06): `wrangler deploy --dry-run`(빌드 자동 실행·묶음 54KB)과 Cloudflare 로컬 런타임(`wrangler dev`·`wrangler pages dev`, workerd)에서 가입·중복 가입 거절·비밀번호 틀림·로그인·기록 저장·`sendBeacon` 임시 저장·gzip 응답 읽기·`/api/chat`의 Upstage 전달을 확인했다. 연결층과 비밀번호 호환은 `tests/cf-adapt.test.mjs`.

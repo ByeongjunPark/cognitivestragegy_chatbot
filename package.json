@@ -11,6 +11,8 @@
     "rag:build": "node tools/curriculum-rag/build-index.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "dev:pages": "node scripts/build-pages.mjs && npx wrangler pages dev",
-    "deploy:pages": "node scripts/build-pages.mjs && npx wrangler pages deploy"
+    "deploy:pages": "node scripts/build-pages.mjs && npx wrangler pages deploy",
+    "dev:cf": "npx wrangler dev",
+    "deploy:cf": "npx wrangler deploy"
   }
 }
