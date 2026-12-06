@@ -251,15 +251,41 @@ async function sheets_kvDel(key) {
 // PIN_ITERATIONS 환경변수를 두면 새로 만드는 계정부터 그 횟수로 해시하고, 횟수를 salt 앞에 "i20000$"처럼 적어 둔다.
 // 예전 계정(salt에 횟수 표시가 없음)은 그대로 120,000으로 확인한다.
 const LEGACY_ITER = 120000;
+// (Cloudflare 배포에서 발견) Cloudflare Workers의 PBKDF2는 반복 10만 회까지만 지원한다(그 이상이면 오류).
+// 그래서 Workers에서는 새 계정을 가벼운 횟수(기본 1만, PIN_ITERATIONS로 조정)로 만들고,
+// 예전 계정(12만 회)은 코드로 직접 계산해 확인한 뒤 로그인 성공 때 Workers용 횟수로 다시 저장한다(auth.js).
+const ON_WORKERS = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+const NATIVE_MAX = ON_WORKERS ? 100000 : Infinity;
 function iterOf(salt) { const m = /^i(\d{4,7})\$/.exec(String(salt || '')); return m ? Number(m[1]) : LEGACY_ITER; }
+function newIterations() {
+  const env = Number(process.env.PIN_ITERATIONS);
+  const want = env || (ON_WORKERS ? 10000 : LEGACY_ITER);
+  return Math.max(10000, Math.min(ON_WORKERS ? NATIVE_MAX : 1000000, want));
+}
+/** PBKDF2-HMAC-SHA256(32바이트) — 내장 함수가 반복 횟수를 거부할 때 쓰는 코드 계산(결과는 내장과 같다). */
+export function pbkdf2Js(pin, salt, iterations) {
+  const key = Buffer.from(String(pin));
+  let u = crypto.createHmac('sha256', key).update(Buffer.concat([Buffer.from(String(salt)), Buffer.from([0, 0, 0, 1])])).digest();
+  const t = Buffer.from(u);
+  for (let i = 1; i < iterations; i++) {
+    u = crypto.createHmac('sha256', key).update(u).digest();
+    for (let j = 0; j < 32; j++) t[j] ^= u[j];
+  }
+  return t;
+}
+function pbkdf2(pin, salt, iterations) {
+  return iterations > NATIVE_MAX ? pbkdf2Js(pin, salt, iterations) : crypto.pbkdf2Sync(String(pin), salt, iterations, 32, 'sha256');
+}
+/** 이 런타임에서 너무 무거운 해시(예: Workers에서 12만 회)면 로그인 성공 때 다시 저장하자는 뜻 */
+export function needsRehash(salt) { return iterOf(salt) > NATIVE_MAX; }
 export function hashPin(pin, salt) {
   let s = salt;
   if (!s) {
-    const want = Number(process.env.PIN_ITERATIONS) || LEGACY_ITER;
+    const want = newIterations();
     const hex = crypto.randomBytes(16).toString('hex');
-    s = want === LEGACY_ITER ? hex : `i${Math.max(10000, Math.min(1000000, want))}$${hex}`;
+    s = want === LEGACY_ITER ? hex : `i${want}$${hex}`;
   }
-  const h = crypto.pbkdf2Sync(String(pin), s, iterOf(s), 32, 'sha256').toString('hex');
+  const h = pbkdf2(pin, s, iterOf(s)).toString('hex');
   return { h, s };
 }
 export function verifyPin(pin, salt, hash) {

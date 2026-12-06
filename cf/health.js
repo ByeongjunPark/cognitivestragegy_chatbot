@@ -6,7 +6,8 @@ import { ready, hashPin, verifyPin, packDoc, unpackDoc } from '../api/_store.js'
 export default async function health(req, res) {
   const r = ready();
   const checks = {};
-  try { const { h, s } = hashPin('test-pin'); checks.pin = verifyPin('test-pin', s, h) && !verifyPin('wrong', s, h); } catch (e) { checks.pin = 'error: ' + e.message; }
+  let pinIterations = 120000;
+  try { const { h, s } = hashPin('test-pin'); const m = /^i(\d+)\$/.exec(s); if (m) pinIterations = Number(m[1]); checks.pin = verifyPin('test-pin', s, h) && !verifyPin('wrong', s, h); } catch (e) { checks.pin = 'error: ' + e.message; }
   try { checks.gzip = unpackDoc(packDoc({ a: '한글' })).a === '한글'; } catch (e) { checks.gzip = 'error: ' + e.message; }
   try { checks.hmac = crypto.createHmac('sha256', 'k').update('x').digest('hex').length === 64; } catch (e) { checks.hmac = 'error: ' + e.message; }
   checks.zlib = typeof zlib.gzipSync === 'function';
@@ -15,7 +16,7 @@ export default async function health(req, res) {
     store: r.backend || '없음 — GOOGLE_* 3개 또는 KV_REST_API_URL/TOKEN(Upstash) 필요',
     authSecret: r.secret ? '설정됨' : '없음 — AUTH_SECRET 필요',
     upstageKey: process.env.UPSTAGE_API_KEY ? '설정됨' : '없음 — UPSTAGE_API_KEY 필요',
-    pinIterations: Number(process.env.PIN_ITERATIONS) || 120000,
+    pinIterations, // 새 계정의 비밀번호 해시 반복 횟수
     runtime: checks
   });
 }

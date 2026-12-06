@@ -29,26 +29,25 @@ Worker 화면 → **Settings → Variables and Secrets** → **+ Add**로 하나
 | `AUTH_SECRET` | 필수 | 로그인 토큰 서명용 긴 임의 문자열. **Vercel과 같은 값**이면 기존 로그인 상태가 이어진다 |
 | 저장소 ① `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY`, `GOOGLE_SHEET_ID` | 둘 중 하나 | Google 시트 저장소(손글씨 인식 Vision도 같이 씀) |
 | 저장소 ② `KV_REST_API_URL`, `KV_REST_API_TOKEN` (또는 `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`) | 둘 중 하나 | Upstash Redis |
-| `PIN_ITERATIONS` | 선택 | 무료 플랜이면 `10000` (아래 3) |
+| `PIN_ITERATIONS` | 선택 | 새 계정 해시 반복 횟수(Workers 기본 10000, 최대 100000) (아래 3) |
 
 - 같은 시트·같은 Upstash를 쓰면 **기존 계정과 학습 기록이 그대로** 보인다.
 - Upstash를 Vercel 연동(Marketplace)으로 만들었다면 [console.upstash.com](https://console.upstash.com)에 같은 계정으로 들어가 DB의 REST URL·토큰을 확인한다. Vercel이 막혀도 DB는 Upstash에 남아 있다(Vercel 쪽에서 지우지 않았다면).
 - Secret은 저장하는 즉시 반영된다. 반영이 안 되면 **Deployments**에서 다시 배포한다.
 
-## 3. 무료 플랜 주의 (CPU 10ms)
+## 3. 비밀번호 해시와 무료 플랜
 
-Cloudflare 무료 플랜은 요청 하나당 CPU 시간을 **10ms**로 제한한다. 그림 비밀번호 해시(PBKDF2 120,000회)는 로그인·가입 한 번에 약 60~70ms가 걸려(로컬 측정) 무료 플랜에서는 **오류 1102**가 날 수 있다.
-
-- **권장**: Workers **유료 플랜(월 $5, CPU 30초)**. 한 반이 동시에 쓰는 수업 상황에도 안정적이다.
-- **무료로 쓸 때**: `PIN_ITERATIONS=10000`을 넣는다. 그 뒤 **새로 만드는 계정**부터 적용된다(해시 반복 횟수를 비밀번호 기록에 함께 적어 두므로 나중에 값을 바꿔도 기존 계정 로그인은 그대로 된다). 예전 계정(120,000회)은 무료 플랜에서 로그인이 막힐 수 있으니, 그 경우 선생님 화면에서 비밀번호를 초기화하거나 유료 플랜을 쓴다. 그림 비밀번호는 10번 틀리면 10분 잠금이 주된 보호 장치라 반복 횟수를 줄여도 위험은 작다.
-- Google 시트 저장소는 기록이 많아질수록 읽기·쓰기 처리 시간이 늘어난다. 무료 플랜에서 저장이 자주 실패하면 유료 플랜이나 Upstash를 쓴다.
+- Cloudflare Workers의 PBKDF2는 반복 **10만 회까지만** 지원한다. 그래서 Workers에서는 새 계정을 **1만 회**(`PIN_ITERATIONS`로 1만~10만 조정)로 만든다. 그림 비밀번호는 10번 틀리면 10분 잠금이 주된 보호 장치라 위험은 작다.
+- Vercel 때 만든 **예전 계정(12만 회)** 은 코드로 직접 계산해 확인하고, 로그인에 성공하면 그 자리에서 1만 회 방식으로 다시 저장한다(로컬 측정: 첫 로그인 약 0.7초, 다음부터 0.03초).
+- 무료 플랜은 요청당 CPU **10ms** 제한이 있어, 예전 계정의 **첫 로그인**(0.7초 계산)은 막힐 수 있다(오류 1102). 그 경우 선생님 화면에서 비밀번호를 초기화하거나, 잠깐 Workers 유료 플랜(월 $5)으로 첫 로그인을 마치게 한다. 새 계정과 이미 바뀐 계정은 무료 플랜에서도 가볍다.
+- Google 시트 저장소는 기록이 많아질수록 처리 시간이 늘어난다. 무료 플랜에서 저장이 자주 실패하면 유료 플랜을 쓴다.
 
 ## 4. 배포 확인
 
 배포 주소(예: `https://cognitivestragegy-chatbot.<계정>.workers.dev`) 뒤에 `/api/health`를 붙여 연다.
 
 ```json
-{"ok":true,"store":"sheets","authSecret":"설정됨","upstageKey":"설정됨","pinIterations":120000,
+{"ok":true,"store":"sheets","authSecret":"설정됨","upstageKey":"설정됨","pinIterations":10000,
  "runtime":{"pin":true,"gzip":true,"hmac":true,"zlib":true}}
 ```
 

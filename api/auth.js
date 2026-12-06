@@ -1,7 +1,7 @@
 // 회원가입 / 로그인 / 로그아웃 — 그림 비밀번호 잠금 계정
 import {
   ready, kvGet, kvSet, kvSetNX, kvIncr, kvClear,
-  hashPin, verifyPin, makeToken, setCookie, loadUserData, packDoc, sendJSON
+  hashPin, verifyPin, needsRehash, makeToken, setCookie, loadUserData, packDoc, sendJSON
 } from './_store.js';
 
 // (개선) 그림 비밀번호는 24개 그림 중 4개 순서라 경우의 수가 약 25만 개뿐이다. 같은 이름으로 10번 연속
@@ -63,6 +63,10 @@ export default async function handler(req, res) {
         return;
       }
       if (prevFails) await kvClear(failKey);
+      // (Cloudflare) 이 런타임에서 너무 무거운 예전 해시(12만 회)는 맞게 들어온 김에 가벼운 해시로 다시 저장한다(다음 로그인부터 빠름)
+      if (needsRehash(rec.s)) {
+        try { const { h, s } = hashPin(pin); await kvSet(uKey, JSON.stringify({ ...rec, h, s })); } catch (e) { console.error('[auth] rehash', e && e.message); }
+      }
       const data = await loadUserData(nickname, rec.created);
       res.setHeader('Set-Cookie', setCookie('sess', makeToken(nickname)));
       sendJSON(req, res, 200, { nickname, data });

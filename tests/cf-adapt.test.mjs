@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { adapt } from '../cf/adapt.js';
-import { hashPin, verifyPin } from '../api/_store.js';
+import { hashPin, verifyPin, pbkdf2Js, needsRehash } from '../api/_store.js';
 
 const call = (h, init, env) => adapt(h)({ request: new Request('https://x.test/api/t?q=1', init), env: env || {} });
 
@@ -43,6 +43,17 @@ test('PIN 해시: 예전 계정(반복 120,000, 표시 없는 salt)은 그대로
   const h = crypto.pbkdf2Sync('1234', s, 120000, 32, 'sha256').toString('hex');
   assert.equal(verifyPin('1234', s, h), true);
   assert.equal(verifyPin('4321', s, h), false);
+});
+
+test('PIN 해시: Cloudflare(10만 회 한도)용 코드 계산이 내장 PBKDF2와 같은 값을 낸다', () => {
+  for (const [pin, salt, n] of [['1234', 'abc', 1], ['🍎🐶🚀⭐', 'f'.repeat(32), 1000], ['x', 'i20000$00', 2500]]) {
+    assert.equal(pbkdf2Js(pin, salt, n).toString('hex'), crypto.pbkdf2Sync(pin, salt, n, 32, 'sha256').toString('hex'));
+  }
+});
+
+test('PIN 해시: Cloudflare가 아닌 곳(Vercel·node)에서는 예전 계정도 다시 해시할 필요가 없다', () => {
+  assert.equal(needsRehash(crypto.randomBytes(16).toString('hex')), false);
+  assert.equal(needsRehash('i10000$' + 'a'.repeat(32)), false);
 });
 
 test('PIN 해시: PIN_ITERATIONS를 두면 새 계정은 그 횟수로, salt에 횟수를 적어 둔다', () => {
