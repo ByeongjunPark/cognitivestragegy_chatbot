@@ -46,14 +46,24 @@
   }
 
   /* ---------- 다음 칸 ----------
-     step: 지금까지 올라간 칸(-1 = 아직 안 씀), support: 기본 도움 크기, hasTask: 풀고 있는 과업이 있는지 */
-  function nextHint({ step = -1, support = 'mid', mode = DEFAULT_STUCK_MODE, hasTask = true } = {}) {
+     step: 지금까지 올라간 칸(-1 = 아직 안 씀), support: 지금 도움 크기, hasTask: 풀고 있는 과업이 있는지
+     원리1(적응적 지원 감소): 도움 크기가 작을수록 피드백의 직접성도 낮아야 하므로, 사다리의 맨 위 칸을 도움 크기로 정한다.
+       조금(low) → 첫걸음 힌트까지 / 보통(mid) → 문장 틀까지 / 많이(high) → 빈칸 풀이까지(?stuck=answer이면 풀이 보기까지).
+     원리2·5: 맨 위에 닿으면 시스템이 혼자 도움을 키우지 않고 '도움 늘리기'를 제안해 학습자가 고르게 한다.
+       '먼저 해 볼래요'(역할 분담)인데 아직 시도가 없으면 풀이 보기는 열지 않는다(canReveal=false). */
+  const SUPPORT_TOP = Object.freeze({ low: 1, mid: 2, high: 3 });
+  function hintTop({ support = 'mid', mode = DEFAULT_STUCK_MODE, hasTask = true, canReveal = true } = {}) {
+    if (!hasTask) return support === 'low' ? 0 : 1;
+    const t = SUPPORT_TOP[support] != null ? SUPPORT_TOP[support] : 2;
+    return (t === 3 && mode === 'answer' && canReveal) ? 4 : t;
+  }
+  function nextHint({ step = -1, support = 'mid', mode = DEFAULT_STUCK_MODE, hasTask = true, canReveal = true } = {}) {
     const steps = hasTask ? TASK_STEPS : TALK_STEPS;
-    const top = hasTask ? (mode === 'answer' ? 4 : 3) : 1;
+    const top = hintTop({ support, mode, hasTask, canReveal });
     let n;
     if (step < 0) n = (support === 'high' && hasTask) ? 1 : 0; // 도움 '많이'인 학생은 쉬운 말 다시 말하기를 건너뛰고 단서부터
     else n = step + 1;
-    if (n > top) return { step: top, key: steps[top], ceiling: true };
+    if (n > top) return { step: Math.max(top, Math.min(step, 4)), key: steps[Math.min(Math.max(top, step), steps.length - 1)], ceiling: true };
     return { step: n, key: steps[n], ceiling: false };
   }
 
@@ -99,6 +109,6 @@
 
   Object.assign(CS, {
     STUCK_MODES, DEFAULT_STUCK_MODE, resolveStuckMode, TASK_STEPS, TALK_STEPS, STEP_LABEL,
-    isStuck, nextHint, hintInstr, signalFromAttempt, shouldProposeRaise
+    isStuck, hintTop, nextHint, hintInstr, signalFromAttempt, shouldProposeRaise
   });
 })(typeof window !== 'undefined' ? window : globalThis);

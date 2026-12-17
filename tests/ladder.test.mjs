@@ -7,14 +7,21 @@ test('(2026-12) 막힘 말을 잡고, 식이나 긴 시도는 막힘으로 보�
   ['3+4=7 아닌가요', '분모가 같으니까 분자끼리 더하면 될 것 같아요. 그래서 5분의 3이에요.'].forEach(t => assert.equal(CS.isStuck(t), false, t));
 });
 
-test('(2026-12) 힌트 사다리: 막힐 때마다 한 칸씩 오르고, 기본 설정에서는 빈칸 풀이까지만 간다', () => {
-  let s = -1; const keys = [];
-  for (let i = 0; i < 5; i++) { const n = CS.nextHint({ step: s, support: 'mid', mode: 'hint', hasTask: true }); keys.push(n.ceiling ? 'CEIL' : n.key); s = n.step; }
-  assert.deepEqual(keys, ['easy', 'clue', 'frame', 'partial', 'CEIL']);
-  assert.equal(CS.nextHint({ step: 3, mode: 'answer', hasTask: true }).key, 'reveal');
-  assert.equal(CS.nextHint({ step: -1, support: 'high', hasTask: true }).key, 'clue'); // 도움 '많이'면 단서부터
-  assert.deepEqual([CS.nextHint({ step: -1, hasTask: false }).key, CS.nextHint({ step: 0, hasTask: false }).key], ['easy', 'explain']);
-  assert.equal(CS.nextHint({ step: 1, hasTask: false }).ceiling, true);
+test('(2026-12) 힌트 사다리: 막힐 때마다 한 칸씩 오르고, 맨 위 칸은 도움 크기가 정한다(원리1)', () => {
+  const climb = (support, mode = 'hint', canReveal = true) => {
+    let s = -1; const keys = [];
+    for (let i = 0; i < 6; i++) { const n = CS.nextHint({ step: s, support, mode, hasTask: true, canReveal }); keys.push(n.ceiling ? 'CEIL' : n.key); s = n.step; if (n.ceiling) break; }
+    return keys;
+  };
+  assert.deepEqual(climb('low'), ['easy', 'clue', 'CEIL']);
+  assert.deepEqual(climb('mid'), ['easy', 'clue', 'frame', 'CEIL']);
+  assert.deepEqual(climb('high'), ['clue', 'frame', 'partial', 'CEIL']); // 도움 '많이'면 단서부터
+  assert.deepEqual(climb('high', 'answer'), ['clue', 'frame', 'partial', 'reveal', 'CEIL']);
+  assert.deepEqual(climb('high', 'answer', false), ['clue', 'frame', 'partial', 'CEIL']); // '먼저 해 볼래요' + 시도 전(원리5)
+  assert.deepEqual(climb('mid', 'answer'), ['easy', 'clue', 'frame', 'CEIL']); // 도움 크기가 먼저다
+  assert.equal(CS.nextHint({ step: -1, support: 'low', hasTask: false }).key, 'easy');
+  assert.equal(CS.nextHint({ step: 0, support: 'low', hasTask: false }).ceiling, true);
+  assert.equal(CS.nextHint({ step: 0, support: 'mid', hasTask: false }).key, 'explain');
 });
 
 test('(2026-12) 칸마다 지시: easy만 고르기 질문 하나, 나머지는 질문하지 않는다', () => {

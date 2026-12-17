@@ -2240,11 +2240,19 @@ function markHintUsed(step){ const h = hintState(); h.step = Math.max(h.step, st
 function climbHint(v, src){
   const mode = stuckMode();
   const h = hintState(); const spec = session.currentTask; const hasTask = !!spec;
-  const nx = CS.nextHint({ step:h.step, support:effSupport(), mode, hasTask });
+  const sup = effSupport();
+  const canReveal = !learnerFirst() || attemptedSinceTask(v); // 원리5: '먼저 해 볼래요'면 시도 전에는 풀이를 열지 않는다
+  const nx = CS.nextHint({ step:h.step, support:sup, mode, hasTask, canReveal });
   (session.hintLog = session.hintLog || []).push({ at:new Date().toISOString(), taskId:h.taskId, step:nx.step, key:nx.key, ceiling:nx.ceiling && h.step>=nx.step, src:src||'typed', support:session.support, aiTurn:aiTurnCount() });
   if(h.step < 0) pushUnderstanding(0, 'stuck'); // 같은 과업에서는 처음 막혔을 때 한 번만 낮은 신호로 센다
   session.checkpointForceSoon = true;
-  if(nx.ceiling && h.step >= nx.step){ pushAi(hasTask ? CS.COPY.hintCeiling : CS.COPY.hintCeilingTalk, null); return Promise.resolve(true); }
+  if(nx.ceiling && h.step >= nx.step){
+    // 원리1·2: 지금 도움 크기에서 줄 수 있는 힌트는 다 줬다. 도움이 '많이'가 아니면 시스템이 혼자 키우지 않고 늘릴지 학습자에게 묻는다.
+    const pending = (session.turns||[]).some(t=>t.kind==='fade-propose' && !t.answered);
+    if(sup!=='high' && session.support!=='high'){ if(!pending) proposeRaise('ceiling'); else pushNote(CS.COPY.raiseBodyCeiling); }
+    else pushAi(hasTask ? CS.COPY.hintCeiling : CS.COPY.hintCeilingTalk, null);
+    return Promise.resolve(true);
+  }
   markHintUsed(nx.step);
   const aw = spec ? CS.answerWords(spec.target, spec.task) : [];
   const tag = `[힌트 ${nx.step+1}칸: ${CS.STEP_LABEL[nx.key]}]`;
@@ -4116,7 +4124,7 @@ function renderStream(){
         } else {
           box.insertAdjacentHTML('beforeend', `<div class="msg note"><div class="meta-score-card">
             <div class="msc-title">${t.dir==='up' ? esc(CS.COPY.raiseTitle) : 'AI 도움을 줄여볼까요?'}</div>
-            <p style="font-size:13px;color:var(--ink);margin:2px 0 8px">${t.dir==='up' ? esc(CS.COPY.raiseBody) : '요즘 계속 잘 이해하고 있는 것 같아요. 힌트를 지금보다 적게 받아볼래요? 정하는 건 나예요.'}</p>
+            <p style="font-size:13px;color:var(--ink);margin:2px 0 8px">${t.dir==='up' ? esc(t.why==='ceiling' ? CS.COPY.raiseBodyCeiling : CS.COPY.raiseBody) : '요즘 계속 잘 이해하고 있는 것 같아요. 힌트를 지금보다 적게 받아볼래요? 정하는 건 나예요.'}</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm btn-primary fade-accept">${t.dir==='up'?'늘려볼래요':'줄여볼래요'}</button><button type="button" class="btn btn-sm btn-ghost fade-decline">이번엔 그대로 둘래요</button></div>
           </div></div>`);
         }
@@ -5262,7 +5270,7 @@ prevLinkRule(),
 focusRule(),
 // (2026-12 페이딩 점검) 예전엔 low를 "되묻는 질문 위주"로 정의해, 도움을 줄일수록 질문만 되풀이하는 원인이 됐다.
 // 도움을 줄인다는 것은 '먼저 해 볼 기회를 더 준다'는 뜻이지 '물어보기만 한다'는 뜻이 아니다. 막혔다는 말이 오면 크기와 상관없이 힌트 사다리가 돕는다.
-`지원강도(비계) 단계: ${effSupport()} — high면 과업을 작게 쪼개고 단서·예시를 먼저 준다, mid면 방향과 첫 단서만 준다, low면 학습자가 먼저 해 보게 기다리고 단서는 아껴 준다. 어느 단계든 질문만 이어서 하지 말고, 학습자가 모르겠다고 하면 설명이나 단서로 돕는다. 이 단계명은 말하지 마라.`,
+`지원강도(비계) 단계: ${effSupport()} — high면 구체적 힌트, mid면 방향만, low면 되묻는 질문 위주로 행동하되 이 단계명도 말하지 마라(원리1). 학습자가 모르겠다고 하면 같은 질문을 되풀이하지 말고, 더 쉬운 말로 바꾸거나 둘 중 하나를 고르는 질문으로 바꿔라.`,
 `학습자가 고른 공부 방법(인지전략, 여러 개 가능): ${stratLabel}`,
 `그 방법을 고른 이유: ${session.strategyReason || '(아직 없음)'}`,
 `과업 분담(대화 시작 전 학습자가 직접 정함, 원리5): AI가 맡기로 한 일 - ${aiTasks.join(', ')||'(없음)'}. 학습자가 맡기로 한 일(AI가 대신 하면 안 됨) - ${meTasks.join(', ')}. 학습자 몫으로 정해진 일은 절대 대신 해주지 말고, 학습자가 직접 하도록 짧게 유도만 하라.${holdBackAi.length ? ` 다만 다음은 원래 네 몫이지만 학습자가 "먼저 스스로 해보고 싶다"고 정했다 — 학습자가 시도할 때까지 먼저 나서지 말고 기다려라: ${holdBackAi.join(', ')}.` : ''}`,
@@ -5630,9 +5638,9 @@ function proposeFade(){
   session.turns.push({ id:uid(), role:'note', kind:'fade-propose', answered:false });
   renderStream();
 }
-function proposeRaise(){
+function proposeRaise(why){
   if(session.support==='high') return; // 이미 가장 많이 돕는 중
-  session.turns.push({ id:uid(), role:'note', kind:'fade-propose', dir:'up', answered:false });
+  session.turns.push({ id:uid(), role:'note', kind:'fade-propose', dir:'up', why: why||'signal', answered:false });
   renderStream();
 }
 function fade(accepted){
