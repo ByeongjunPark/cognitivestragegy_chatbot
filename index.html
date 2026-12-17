@@ -1086,6 +1086,8 @@
   #home-glance{margin-top:20px}
   #home-draft:not(:empty){margin-top:14px}
   [data-screen="home"] .home-top{margin:0 0 24px}
+  .home-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  @media(max-width:620px){ .home-cta .btn-lg{flex:1 1 100%;width:100%} }
   [data-screen="home"] .widget{margin-bottom:24px}
   .sd-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px}
   .sd-tile{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:11px 13px;display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -1323,6 +1325,9 @@
     <div class="rail">
       <div class="eyebrow">내 공부방</div>
       <h1 class="headline"><span id="home-name">친구</span>님의 공부방</h1>
+      <!-- (2026-12 사용 후기) [새 공부 시작하기]가 지난 공부 요약·추천·배지 아래로 밀려 폰에서 스크롤해야 보였다.
+           제목 바로 아래로 올려 첫 화면에서 바로 보이게 한다(원리3 대시보드 내용은 그대로, 순서만 바꿈). -->
+      <div class="home-cta"><button class="btn btn-accent btn-lg" id="btn-new-session">새 공부 시작하기</button></div>
       <p class="subhead" id="home-summary-line">공부할 때마다 대화·공부 방법·스스로 답한 내용이 여기에 쌓여요. 아래에서 그동안의 모습을 보고, 준비되면 새 공부를 시작해요.</p>
       <p class="todo-line" hidden></p>
     </div>
@@ -1338,7 +1343,6 @@
         <div class="stat-tile c-pink"><span class="ic" id="agg-top-emoji"></span><span class="num" id="agg-top-strategy" style="font-size:15px">-</span><span class="lab">제일 많이 쓴 방법</span></div>
         <span id="agg-stuck" hidden>0</span>
       </div>
-      <button class="btn btn-accent btn-lg" id="btn-new-session">새 공부 시작하기</button>
     </div>
 
     <div class="widget">
