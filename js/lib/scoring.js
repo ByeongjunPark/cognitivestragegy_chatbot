@@ -296,7 +296,9 @@
     const startSup = S.supportStart || 'high', endSup = S.support || startSup;
     let aiHelp = mine.length ? (easy ? `내가 먼저 생각한 말 ${selfN}개, AI에게 맡긴 말 ${aiN}개예요.` : `내가 주도한 말 ${selfN}개, AI에게 맡긴 말 ${aiN}개였어요.`) : '아직 내가 보낸 말이 없어요.';
     if (help) aiHelp += ` 도움을 더 달라고 ${help}번 했어요.`;
-    aiHelp += startSup !== endSup ? ` AI 도움은 "${sup[startSup]}"에서 "${sup[endSup]}"으로 줄었어요.` : ` AI 도움은 "${sup[endSup]}"으로 이어졌어요.`;
+    // (2026-12) 도움 늘리기 제안이 생겨 도움이 늘 수도 있다 — 방향을 보고 말한다
+    const rank = { low: 0, mid: 1, high: 2 };
+    aiHelp += startSup !== endSup ? ` AI 도움은 "${sup[startSup]}"에서 "${sup[endSup]}"으로 ${rank[endSup] > rank[startSup] ? '늘었어요' : '줄었어요'}.` : ` AI 도움은 "${sup[endSup]}"으로 이어졌어요.`;
     return { method, struggle, aiHelp };
   }
 
