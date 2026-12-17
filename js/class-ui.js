@@ -73,10 +73,21 @@ function qualityIssues(text, opts){
   if(!o.suffix && askCount(text) > 1 && !issues.includes('multi-q')) issues.push('multi-ask');
   if(CS.toneProfile(text).banmal > 0) issues.push('tone');
   if(CS.missingMaterial(text) && !materialOnScreen(text)) issues.push('material');
+  // (2026-12 사용성 후기) 학년군 눈높이: 어려운 낱말·긴 문장·상한을 크게 넘는 분량은 잘라 내지 않고 다시 쓰게 한다
+  const grade = session && session.ctx && session.ctx.grade;
+  if(CS.hardWords(text, grade, stdWordsNow()).length) issues.push('hard-words');
+  if(CS.longSentences(text, grade).length) issues.push('long-sent');
+  if(!o.reveal && !o.hint && CS.farOverCap(text, grade)) issues.push('too-long');
   return issues;
 }
-function retryWarning(issues){
+// 오늘 성취기준·해설·과업에 나온 낱말은 오늘 배울 교과 낱말이라 '어려운 낱말'로 세지 않는다
+function stdWordsNow(){ const c = (session && session.ctx) || {}; return [c.std, c.concept, session && session.currentTask ? session.currentTask.task : ''].join(' '); }
+function retryWarning(issues, text){
   const w = [];
+  const grade = session && session.ctx && session.ctx.grade; const cap = capNow();
+  if(issues.includes('hard-words')) w.push('어려운 낱말을 썼다. 쉬운 말로 바꿔라: ' + CS.hardWordHint(CS.hardWords(text||'', grade, stdWordsNow()), grade));
+  if(issues.includes('long-sent')) w.push(`문장이 너무 길었다. 한 문장은 ${cap.sentChars}자 안팎으로 짧게 끊어라`);
+  if(issues.includes('too-long')) w.push(`말이 너무 길었다. 전체 ${cap.sentences}문장·${cap.chars}자 안으로, 꼭 필요한 말만 남겨라`);
   if(issues.includes('broken')) w.push('문장이 어색하거나 끊긴 곳이 있었다. 맞춤법에 맞는 자연스러운 문장으로 다시 써라');
   if(issues.includes('probe')) w.push('"왜 그렇게 말했어?"처럼 따지는 질문을 썼다. "어떤 점 때문에 그렇게 생각했어요?"처럼 부드럽게 물어라');
   if(issues.includes('term')) w.push('교과 용어 규칙을 어겼다: ' + CS.termRuleText(session.ctx.subject));
@@ -90,6 +101,7 @@ function retryWarning(issues){
 function finalizeAiText(text, o){
   const subj = session.ctx.subject;
   let t = CS.koClean(String(text||'').trim(), { allowEnglish: subj==='영어' }); // 오타 고치기·영어 문장 빼기
+  t = CS.easySwap(t, session.ctx.grade); // (2026-12) 초등: '따라서·그러므로·예컨대' 같은 문어체 접속 부사를 쉬운 말로
   const tv = CS.termViolations(t, subj); if(tv.length){ flag('term', t, { rules: tv.map(v=>v.id) }); t = CS.fixTerms(t, subj); }
   if(CS.toneProfile(t).banmal){ t = CS.toHaeyo(t); if(CS.toneProfile(t).banmal) flag('tone', t); }
   if(CS.hasBannedProbe(t)){ flag('probe', t); t = CS.softenProbes(t); }
@@ -105,6 +117,7 @@ function finalizeAiText(text, o){
     t = (t ? t + ' ' : '') + o.suffix;
   } else {
     t = CS.keepOneQuestion(t);
+    t = CS.dropFiller(t, o.reveal ? cap.sentences+3 : cap.sentences); // (2026-12) 넘치면 빈 맞장구부터 뺀다
     t = CS.capSentences(t, o.reveal ? { sentences: cap.sentences+3, chars: cap.chars*2 } : cap);
     t = widgetCheck(t, o.fallbackAsk || CS.COPY.neutralAsk);
   }

@@ -35,15 +35,20 @@
     })
   });
 
-  // WP2-5: 학년군별 AI 응답 상한(문장 수·글자 수). 학년 문자열 → 군.
+  // WP2-5: 학년군별 AI 응답 상한(문장 수·전체 글자 수·한 문장 글자 수). 학년 문자열 → 군.
+  // (2026-12 사용성 후기 반영) "초등학생에게 말이 너무 길다", "고1도 읽기 부담이 크다"는 응답에 따라
+  // 예전 상한(2문장·120자 / 3문장·180자 / 4문장·260자)을 줄이고, 중학생과 고1을 나눴다.
+  // 한국어 해요체 한 문장이 대략 20~35자이므로 초3~4는 '짧은 문장 두 개', 고1도 '세 문장 안쪽'이 되게 했다.
   const CAP = Object.freeze({
-    lo:  Object.freeze({ sentences: 2, chars: 120, label: '초등 3~4학년' }),
-    mid: Object.freeze({ sentences: 3, chars: 180, label: '초등 5~6학년' }),
-    hi:  Object.freeze({ sentences: 4, chars: 260, label: '중·고등학생' })
+    lo:  Object.freeze({ sentences: 2, chars: 70,  sentChars: 35, label: '초등 3~4학년' }),
+    mid: Object.freeze({ sentences: 2, chars: 90,  sentChars: 45, label: '초등 5~6학년' }),
+    hi:  Object.freeze({ sentences: 3, chars: 130, sentChars: 50, label: '중학생' }),
+    hs:  Object.freeze({ sentences: 3, chars: 140, sentChars: 55, label: '고등학교 1학년' })
   });
   function capBand(grade) {
     const g = String(grade || '');
-    if (/중학|고등/.test(g)) return 'hi';
+    if (/고등/.test(g)) return 'hs';
+    if (/중학/.test(g)) return 'hi';
     if (/[5-6]\s*학년|5~6|5-6/.test(g)) return 'mid';
     if (/[3-4]\s*학년|3~4|3-4/.test(g)) return 'lo';
     return 'mid';
@@ -51,7 +56,7 @@
   // 학년 → 안내 문구 3벌 키(WP4-3)
   function uiBand(grade) {
     const b = capBand(grade);
-    return b === 'lo' ? '초저' : b === 'mid' ? '초고' : '중고';
+    return b === 'lo' ? '초저' : b === 'mid' ? '초고' : '중고'; // hi(중)·hs(고1)는 같은 안내 문구를 쓴다
   }
 
   // 요청사항(15번째 피드백): 학교급별 한 차시 시간(실제 수업 시간표 기준) — 수업시간모드에서만 쓴다.

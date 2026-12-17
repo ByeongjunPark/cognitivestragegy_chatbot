@@ -12,10 +12,9 @@ import { ready, readToken, getCookie, kvIncr, readSession } from './_store.js';
 // 키를 다른 용도로 마구 쓰는 것만 막는다.
 const RATE_PER_10MIN = 150;
 
-// Upstage 공지: solar-pro2·solar-pro3·solar-mini는 2026-10-30(KST) 종료 → solar-pro4·solar-mini4로 옮긴다.
-// 예전 화면(캐시된 index.html)이 옛 이름을 보내도 끊기지 않게 새 이름으로 바꿔 보낸다.
-const ALLOWED_MODELS = new Set(['solar-pro4', 'solar-mini4']);
-const LEGACY_MODELS = { 'solar-pro':'solar-pro4', 'solar-pro2':'solar-pro4', 'solar-pro3':'solar-pro4', 'solar-mini':'solar-mini4' };
+// (2026-12) 답변 품질을 고르게 하려고 모델을 solar-pro4 하나로 고정한다. 화면(캐시된 옛 index.html 포함)이
+// 어떤 이름을 보내든 서버는 늘 solar-pro4를 부른다(solar-mini4 등 다른 모델로 새는 길을 막는다).
+const MODEL = 'solar-pro4';
 const MAX_MESSAGES = 60;
 const MAX_CHARS = 60_000;
 
@@ -41,7 +40,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { model, messages, temperature, response_format } = req.body || {};
+  const { messages, temperature, response_format } = req.body || {};
   if (!Array.isArray(messages) || messages.length === 0) {
     res.status(400).json({ error: "messages 배열이 필요합니다." });
     return;
@@ -50,8 +49,7 @@ export default async function handler(req, res) {
     res.status(413).json({ error: "요청이 너무 길어요." });
     return;
   }
-  const useModel = ALLOWED_MODELS.has(model) ? model : (LEGACY_MODELS[model] || "solar-pro4");
-  const body = { model: useModel, messages };
+  const body = { model: MODEL, messages };
   if (typeof temperature === 'number' && temperature >= 0 && temperature <= 1.5) body.temperature = temperature;
   // JSON이 필요한 호출(채점·과업 명세·활동판)은 Upstage JSON 모드를 쓴다. 다른 형식은 받지 않는다.
   if (response_format && response_format.type === 'json_object') body.response_format = { type: 'json_object' };

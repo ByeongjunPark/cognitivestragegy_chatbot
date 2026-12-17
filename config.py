@@ -25,7 +25,7 @@ def get_config(key: str, default: str = "") -> str:
 # Upstage Solar API 설정
 UPSTAGE_API_KEY = get_config("UPSTAGE_API_KEY", "")
 UPSTAGE_BASE_URL = get_config("UPSTAGE_BASE_URL", "https://api.upstage.ai/v1")
-UPSTAGE_MODEL = get_config("UPSTAGE_MODEL", "solar-pro")
+UPSTAGE_MODEL = get_config("UPSTAGE_MODEL", "solar-pro4")
 UPSTAGE_REASONING_EFFORT = get_config("UPSTAGE_REASONING_EFFORT", "medium")
 
 # 메타인지 챗봇 기본 설정
