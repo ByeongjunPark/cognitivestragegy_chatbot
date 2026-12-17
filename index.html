@@ -1086,8 +1086,11 @@
   #home-glance{margin-top:20px}
   #home-draft:not(:empty){margin-top:14px}
   [data-screen="home"] .home-top{margin:0 0 24px}
-  .home-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-  @media(max-width:620px){ .home-cta .btn-lg{flex:1 1 100%;width:100%} }
+  /* 아래 카드와 같은 폭을 두 버튼이 나눠 쓴다(새 공부 2 : 연습 1). 왼쪽에 몰려 오른쪽이 비던 문제 */
+  .home-cta{display:flex;gap:12px;margin-top:16px}
+  .home-cta .btn-lg{flex:1 1 0;justify-content:center;text-align:center;padding:18px 24px;font-size:17px;font-weight:700;min-height:60px}
+  .home-cta #btn-new-session{flex-grow:2}
+  @media(max-width:620px){ .home-cta{flex-direction:column} .home-cta .btn-lg{flex:none;width:100%;min-height:54px;font-size:16px} }
   [data-screen="home"] .widget{margin-bottom:24px}
   .sd-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px}
   .sd-tile{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:11px 13px;display:flex;flex-direction:column;gap:3px;min-width:0}
