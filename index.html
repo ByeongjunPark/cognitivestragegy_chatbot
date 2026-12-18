@@ -13,6 +13,7 @@
 <script src="js/lib/guards.js"></script>
 <script src="js/lib/readability.js"></script>
 <script src="js/lib/ladder.js"></script>
+<script src="js/lib/goal-examples.js"></script>
 <script src="js/lib/scoring.js"></script>
 <script src="js/lib/rag.js"></script>
 <script src="js/lib/dialogue.js"></script>
@@ -1438,13 +1439,13 @@
           <select class="select" id="st-band"></select>
         </div>
         <div>
-          <label class="field-label" for="st-subject">과목 <span style="color:var(--muted);font-weight:500">(안 골라도 돼요)</span></label>
+          <label class="field-label" for="st-subject">과목 <span style="color:var(--muted);font-weight:500">(고르면 그 학년·과목에 맞는 예시가 나와요)</span></label>
           <select class="select" id="st-subject"></select>
         </div>
       </div>
       <div>
         <label class="field-label" for="st-topic">오늘 공부하고 싶은 것 <span style="color:var(--muted);font-weight:500">(예시 문장을 눌러도 돼요)</span></label>
-        <textarea class="textarea" id="st-topic" rows="2" placeholder="예: 분수를 그림으로 나타내면서 더하는 방법을 알고 싶어요 / 광합성이 뭔지 실험으로 알아보고 싶어요"></textarea>
+        <textarea class="textarea" id="st-topic" rows="2" placeholder="먼저 과목을 고르면, 그 학년·과목에 맞는 예시가 나와요"></textarea>
         <div class="chip-list goal-help" id="st-goal-help" aria-label="예시 문장 — 누르면 칸에 채워져요"></div>
         <div id="st-narrow" class="callout info" style="margin-top:8px" hidden></div>
         <div class="nav" style="margin:8px 0 0;justify-content:flex-start;gap:10px">
@@ -2417,12 +2418,7 @@ function isHelpRequest(v){
    2022 개정 교육과정 성취기준은 '학년군' 단위(3~4 / 5~6 / 중1~3 / 고1 공통)로
    고시되어 있어 같은 군의 학년은 동일한 성취기준 목록을 공유한다. */
 const GRADES = ['초등학교 3학년','초등학교 4학년','초등학교 5학년','초등학교 6학년','중학교 1학년','중학교 2학년','중학교 3학년','고등학교 1학년'];
-function bandOf(grade){
-  if(grade.indexOf('초등학교 3')===0 || grade.indexOf('초등학교 4')===0) return '초등학교 3~4학년';
-  if(grade.indexOf('초등학교 5')===0 || grade.indexOf('초등학교 6')===0) return '초등학교 5~6학년';
-  if(grade.indexOf('중학교')===0) return '중학교 1~3학년';
-  return '고등학교 1학년';
-}
+function bandOf(grade){ return CS.bandOfGrade(grade) || '고등학교 1학년'; } // js/lib/goal-examples.js (테스트로 학년→학년군 확인)
 // 요청사항(15번째 피드백): 시작 전에 학교급(초/중/고)을 먼저 고르면, 학년 선택지도 그
 // 학교급만 보이고(겹쳐서 헷갈리지 않게), 수업시간모드의 한 차시 시간도 학교급에 맞춰
 // 정해진다(초 40분·중 45분·고 50분 — 실제 수업 시간표를 따른다).

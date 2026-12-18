@@ -526,24 +526,13 @@ function lastWonder(){
 }
 
 /* ---------- 학습 목표 입력 돕기 (WP3-2, 전문가1 "좁혀 가는 장치·예시 문장") ---------- */
-function goalExampleSentences(){
+// (2026-12 사용자 지적 "과목별·학년별로 달라야지") 고른 학년의 학년군·고른 과목의 성취기준에서만 예시를 뽑는다.
+// 과목을 안 골랐으면 예시를 만들지 않는다(예전엔 그 학년군 전 과목에서 섞여 나왔다). js/lib/goal-examples.js
+let goalExOffset = null;
+function goalExampleItems(){
   const band = bandOf($('#st-band').value), subj = $('#st-subject').value;
-  const pool = subj ? ((CURRICULUM_STANDARDS[band]||{})[subj]||[]) : Object.values(CURRICULUM_STANDARDS[band]||{}).flat();
-  if(!pool.length) return [];
-  // 날마다 바뀌되 같은 날엔 같은 예시(새로고침마다 흔들리지 않게)
-  const seed = new Date().toISOString().slice(0,10).split('-').reduce((a,b)=>a*31+(+b),7);
-  const picks = [0,1,2].map(k=>pool[(seed*(k+3)+k*97) % pool.length]);
-  // 성취기준 문장의 첫 마디만 쓰고(쉼표·"하여/하고" 앞), 길면 낱말 경계에서 자른다 — 말줄임표 없이 자연스러운 한 문장
-  const core = it => {
-    // 첫 목적어("…을/를 ") 앞의 명사구: "주위에서 열의 이동으로 나타나는 현상을 관찰하여…" → "주위에서 열의 이동으로 나타나는 현상"
-    const nm = String(it.name);
-    const m = nm.match(/^(.{4,}?)[을를]\s/);
-    let c = (m ? m[1] : nm.split(/[,，]/)[0]).replace(/(할 수 있다|한다|하다)\.?$/,'').trim();
-    if(c.length > 30){ const k = c.lastIndexOf('에서 '); if(k > 0 && c.length - k - 3 >= 6) c = c.slice(k + 3); } // 길면 앞의 "…에서" 수식어를 덜어 낸다
-    if(c.length > 30){ c = c.slice(0, 30); c = c.slice(0, Math.max(c.lastIndexOf(' '), 12)).replace(/\s*[을를이가은는의과와에]\s*$/,'').trim(); }
-    return c;
-  };
-  return [...new Set(picks.map(it=>`${core(it)}에 대해 알고 싶어요`))];
+  if(goalExOffset === null) goalExOffset = new Date().toISOString().slice(0,10).split('-').reduce((a,b)=>a*31+(+b),7) % 7; // 날마다 바뀌되 같은 날엔 같게
+  return CS.goalExamples(CURRICULUM_STANDARDS, { band, subj, n:3, offset:goalExOffset });
 }
 function prevLinkNow(subject){ const acc = typeof account==='function' ? account() : null; return acc ? CS.prevLink(acc.sessions||[], subject) : null; }
 function paintGoalHelpers(){
@@ -551,10 +540,12 @@ function paintGoalHelpers(){
   const w = lastWonder();
   const subjSel = $('#st-subject') && $('#st-subject').value; const pl = prevLinkNow(subjSel ? (SUBJECT_ALIAS[subjSel]||subjSel) : null);
   const again = pl && pl.hard ? `지난번에 헷갈린 "${trim(pl.hard, 30)}" 부분을 다시 공부하고 싶어요` : '';
-  const ex = goalExampleSentences();
+  const ex = goalExampleItems();
+  const ta = $('#st-topic'); if(ta) ta.placeholder = CS.goalPlaceholder(ex);
   box.innerHTML = (again ? `<button type="button" class="chip goal-ex" data-v="${esc(again)}">🔗 지난번 이어서: ${esc(trim(pl.hard,30))}</button>` : '') +
     (w ? `<button type="button" class="chip goal-ex" data-v="${esc(w)}">💭 지난번에 궁금했던 것: ${esc(trim(w,40))}</button>` : '') +
-    ex.map(s=>`<button type="button" class="chip goal-ex" data-v="${esc(s)}">${esc(s)}</button>`).join('');
+    ex.map(e=>`<button type="button" class="chip goal-ex" data-v="${esc(e.text)}" data-code="${esc(e.code)}">${esc(e.text)}</button>`).join('') +
+    (ex.length ? `<button type="button" class="chip goal-more">다른 예시 보기</button>` : (subjSel ? '' : `<span class="hint" style="margin:0">과목을 고르면 그 학년·과목에 맞는 예시 문장이 나와요.</span>`));
 }
 // 넓은 입력이면 바로 고르지 않고 "이 중에서 어느 쪽이 궁금해요?"로 2~3개 좁혀 되묻는다
 function narrowGoalChoices(cands){
@@ -565,8 +556,19 @@ function narrowGoalChoices(cands){
   return true;
 }
 document.addEventListener('click', e=>{
+  const more = e.target.closest && e.target.closest('.goal-more');
+  if(more){ goalExOffset = (goalExOffset||0) + 3; paintGoalHelpers(); return; }
   const g = e.target.closest && e.target.closest('.goal-ex');
-  if(g){ $('#st-topic').value = g.dataset.v; $('#st-topic').focus(); return; }
+  if(g){
+    $('#st-topic').value = g.dataset.v; $('#st-topic').focus();
+    // 예시가 성취기준에서 나온 것이면 그 성취기준을 바로 연결하고, 맞는지는 학습자가 확인한다(원리4).
+    if(g.dataset.code){
+      const band = bandOf($('#st-band').value), subj = $('#st-subject').value;
+      const it = ((CURRICULUM_STANDARDS[band]||{})[subj]||[]).find(x=>x.code===g.dataset.code);
+      if(it){ stPicks = [Object.assign({ subjKey:subj }, it)]; $('#st-narrow').hidden = true; fillStartStds(); }
+    }
+    return;
+  }
   const np = e.target.closest && e.target.closest('.narrow-pick');
   if(np){
     const band = bandOf($('#st-band').value);
