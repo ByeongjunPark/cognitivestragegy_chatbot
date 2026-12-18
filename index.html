@@ -504,13 +504,9 @@
   .tools-btn:not([hidden]){display:inline-flex}
   #math-symbols{display:none!important}
   body.tools-open #math-symbols:not([hidden]){display:flex!important}
-  #tb-details > summary{list-style:none;cursor:pointer;display:block;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface-2,#f6f7f9)}
-  #tb-details > summary::-webkit-details-marker{display:none}
-  #tb-details[open] > summary{margin-bottom:12px}
+  #tb-details > .tb-summary{display:block;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface-2,#f6f7f9);margin-bottom:12px}
   .tb-sum-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
   .tb-sum-src{font-size:12px;color:var(--muted)}
-  .tb-sum-btn{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--accent-ink);border:1px solid var(--accent);border-radius:999px;padding:3px 10px;background:var(--surface)}
-  #tb-details[open] .tb-sum-btn{display:none}
   .tb-brief{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:8px;font-size:12.5px;color:var(--ink-2)}
   .tb-brief b{color:var(--ink);white-space:nowrap}
   #st-back{white-space:nowrap}
@@ -1484,8 +1480,10 @@
            나(역할고정·학습자)는 AI가 애초에 할 수 없는 일이라 호출할 대상이 없어 토글도 없다. -->
       <!-- (사용성 10-05) 원리5·2: 과업 블록(가·나·다)은 늘 보이게 요약해 두고, 슬라이더·토글은 [바꾸기]를 눌렀을 때 펼친다.
            기본값·지난 설정(5-③)으로 정해져 있어 그대로 시작해도 되고, 원하면 언제든 바꿀 수 있다. -->
-      <details id="tb-details">
-        <summary class="tb-summary"><span class="tb-sum-head"><b>AI와 할 일 나누기</b> <span class="tb-sum-src" id="tb-sum-src">알맞게 정해져 있어요</span><span class="tb-sum-btn">바꾸기</span></span><span class="tb-brief" id="tb-brief"></span></summary>
+      <!-- (2026-12 사용자 지적) [바꾸기]를 안 누르고 그냥 넘어가는 학생이 많았다 → 막대·토글을 처음부터 펼쳐 둔다.
+           과업 분담을 학습자가 직접 보고 정하게 하는 원리5(구조화된 질문)·원리2(학습자 선택)에 더 가깝다. -->
+      <div id="tb-details" class="tb-open">
+        <div class="tb-summary"><span class="tb-sum-head"><b>AI와 할 일 나누기</b> <span class="tb-sum-src" id="tb-sum-src">알맞게 정해져 있어요</span></span><span class="tb-brief" id="tb-brief"></span></div>
         <label class="field-label" style="margin-bottom:6px">오늘 할 일, 누가 얼마나 맡을까요?</label>
         <p class="hint" style="margin:0 0 10px">아래 5가지는 <b>AI가 해도 되고 내가 해도 되는 일</b>이에요. 줄마다 동그라미를 밀어서 <b>내가 얼마나, AI가 얼마나</b> 할지 정해요. <b>파란 부분이 내 몫</b>이에요.</p>
         <p class="hint" id="tb-recent-hint" style="margin:0 0 10px"></p>
@@ -1508,7 +1506,7 @@
             <p>내가 어떻게 공부하고 있는지 스스로 돌아보고, 내 생각이 맞는지도 내가 직접 판단해요.</p>
           </div>
         </div>
-      </details>
+      </div>
     </div>
     <div class="nav">
       <button class="btn btn-ghost" id="st-back">← 내 공부방</button>
@@ -3320,7 +3318,6 @@ function renderStart(){
     const a0 = account(); const last = a0 && a0.sessions.filter(x=>!x.isSample && x.ctx && x.ctx.grade).slice(-1)[0];
     if(last && GRADES.includes(last.ctx.grade) && !b.dataset.touched) b.value = last.ctx.grade;
   }
-  { const d = $('#tb-details'); if(d) d.open = false; }
   // 요청사항(11번째 피드백) 1: AI 힌트 크기를 미리 고르는 절차를 없앴다 — 항상 'high'로
   // 시작하고, 대화 중 이해도가 좋아지면 그때 제안→선택으로만 줄어든다(원리1, proposeFade()).
   initTaskBlocks(); applyDefaultTaskBlocks(); renderTaskBlocks();
@@ -3335,7 +3332,7 @@ function renderStart(){
     hintEl.textContent = recentN
       ? `최근 ${recentN}번의 공부에서 내가 주로 정했던 비율(평균)로 미리 맞춰뒀어요. 오늘은 다르게 하고 싶으면 얼마든지 밀어서 바꿔도 돼요.`
       : '';
-    const src = $('#tb-sum-src'); if(src) src.textContent = recentN ? `최근 ${recentN}번 내가 정한 대로예요 — 그대로 시작해도 돼요` : '알맞게 정해져 있어요 — 그대로 시작해도 돼요';
+    const src = $('#tb-sum-src'); if(src) src.textContent = recentN ? `최근 ${recentN}번 내가 정한 대로예요 — 아래에서 밀어서 바꿀 수 있어요` : '알맞게 정해져 있어요 — 아래에서 밀어서 바꿀 수 있어요';
   }
 }
 // 과목은 국어·영어·수학·사회·과학 5개만 남긴다. 고1은 원본 데이터 키가
