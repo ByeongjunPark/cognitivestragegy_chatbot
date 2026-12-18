@@ -131,17 +131,18 @@ function finalizeAiText(text, o){
 }
 // 사실 검수(WP3-3): 원문 근거에 비추어 사실 오류가 있는지 temperature 0으로 따로 확인한다(과목별 켜기·끄기).
 // 학습자 몫(과업 분담에서 '내가 맡아요'로 정한 일)을 AI 답이 대신 했는지 판정한다. 질문·안내·힌트는 위반이 아니다.
-async function checkRoleSplit(text){
-  const { meTasks } = CS.taskSplit(TASK_BLOCKS, session.taskBlocks || {}, session.fixedToggle || {});
-  if(!meTasks || !meTasks.length || String(text||'').length < 40) return { checked:false, violated:false };
-  try{
-    const raw = await callLLM([
+async function checkRoleSplit(text, rewrite){
+  // (2026-12 슬라이더 의미) 판정·다시 쓰기 기준은 모두 막대 구간 표(js/lib/share-levels.js)에서 나온다.
+  // 내 몫(내가 해요·내가 먼저 해요)은 대신 하면 위반, 같이 해요는 정해진 앞부분을 넘어 완성하면 위반.
+  const meAlways = TASK_BLOCKS.filter(b=>b.fixed==='me').map(b=>b.label.replace(/^[^\p{L}\p{N}]+\s/u,''));
+  return CS.enforceShare({
+    text, blocks: TASK_BLOCKS, values: session.taskBlocks || {}, meAlways,
+    judge: async prompt => parseJSON(await callLLM([
       { role:'system', content:'너는 역할 분담 점검 보조자다. 반드시 순수 JSON만 출력한다.' },
-      { role:'user', content:`학습자가 직접 하기로 정한 일: ${meTasks.join(', ')}\nAI가 학습자에게 한 말: "${String(text).slice(0,700)}"\nAI가 이 일 가운데 하나를 학습자 대신 해 버렸는지 판단해라. 예: 학습자 몫인 요약을 AI가 직접 써 줌, 초안을 대신 씀, 문제를 대신 정의해 줌, 풀이 순서를 대신 짜 줌, 학습자가 설명할 것을 AI가 설명해 버림. 질문하기, 무엇을 하면 되는지 안내하기, 첫걸음 힌트 주기는 위반이 아니다.\n{"violated":false,"task":"위반했다면 그 일 이름"}` }
-    ], { temperature:0, json:true });
-    const j = parseJSON(raw) || {};
-    return { checked:true, violated: j.violated === true, task: String(j.task||'').slice(0,40) };
-  }catch(e){ return { checked:false, violated:false }; }
+      { role:'user', content: prompt }
+    ], { temperature:0, json:true })) || {},
+    rewrite: rewrite || (async () => { throw new Error('no rewrite'); })
+  });
 }
 async function verifyFacts(text){
   const on = (cfg().verify||{})[session.ctx.subject];

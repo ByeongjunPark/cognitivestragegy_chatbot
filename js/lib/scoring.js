@@ -117,8 +117,8 @@
       aiAlways: blocks.filter(b => b.fixed === 'ai').map(b => short(b.label) + (tg[b.id] === false ? '(내가 먼저)' : '')),
       meAlways: blocks.filter(b => b.fixed === 'me').map(b => short(b.label)),
       // sysPrompt용(라벨 첫 낱말 제거 규칙은 기존 코드와 같음)
-      aiTasks: blocks.filter(b => b.fixed === 'ai' || (!b.fixed && isAiSide(tb[b.id]))).map(b => b.label.replace(/^\S+\s/, '')),
-      meTasks: blocks.filter(b => b.fixed === 'me' || (!b.fixed && tb[b.id] != null && !isAiSide(tb[b.id]))).map(b => b.label.replace(/^\S+\s/, ''))
+      aiTasks: blocks.filter(b => b.fixed === 'ai' || (!b.fixed && isAiSide(tb[b.id]))).map(b => b.label.replace(/^[^\p{L}\p{N}]+\s/u, '')),
+      meTasks: blocks.filter(b => b.fixed === 'me' || (!b.fixed && tb[b.id] != null && !isAiSide(tb[b.id]))).map(b => b.label.replace(/^[^\p{L}\p{N}]+\s/u, ''))
     };
   }
   const PRESETS = Object.freeze({ ai: 80, half: 50, me: 20 }); // 막대가 10 단위로 움직이므로 프리셋도 10 단위

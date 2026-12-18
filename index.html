@@ -14,6 +14,7 @@
 <script src="js/lib/readability.js"></script>
 <script src="js/lib/ladder.js"></script>
 <script src="js/lib/goal-examples.js"></script>
+<script src="js/lib/share-levels.js"></script>
 <script src="js/lib/scoring.js"></script>
 <script src="js/lib/rag.js"></script>
 <script src="js/lib/dialogue.js"></script>
@@ -507,6 +508,7 @@
   #tb-details > .tb-summary{display:block;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface-2,#f6f7f9);margin-bottom:12px}
   .tb-sum-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
   .tb-sum-src{font-size:12px;color:var(--muted)}
+  .tb-slide-say{font-size:12.5px;color:var(--ink-2);margin:2px 0 4px}
   .tb-brief{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:8px;font-size:12.5px;color:var(--ink-2)}
   .tb-brief b{color:var(--ink);white-space:nowrap}
   #st-back{white-space:nowrap}
@@ -1960,6 +1962,8 @@ const TASK_BLOCKS = [
 // 요청사항(13번째 피드백) · 원리5-지침3: "최근 설정 내역에서 주로 설정한 이전 선택을 정보로
 // 제공한다" — 힌트 크기가 없어진 지금은 이 지침이 적용될 유일한 설정이 과업 분담이라, 지난
 // 세션에서 실제로 정했던 슬라이더·토글 값을 이번 시작값으로 이어받는다(없으면 위 def 사용).
+// (2026-12) 연구 기록: 학습자가 막대·버튼·토글을 직접 건드렸는지, 시작값이 어디서 왔는지 남긴다.
+let stTbTouched = new Set(), stTbFrom = 'default';
 function applyDefaultTaskBlocks(){
   // (개선) 원리5 지침 3 "최근 대화 설정 내역에서 '주로' 설정한 선택": 직전 1회 값이 아니라
   // 최근 최대 5회의 평균(슬라이더)·다수결(토글)을 시작값으로 삼는다(recentTaskBlockSummary에서 안내 문구로도 씀).
@@ -1969,6 +1973,7 @@ function applyDefaultTaskBlocks(){
     if(!b.fixed){
       const vals = recent.map(x=>x.taskBlocks[b.id]).filter(v=>typeof v==='number');
       stTaskBlocks[b.id] = vals.length ? Math.round(vals.reduce((a,c)=>a+c,0)/vals.length) : b.def;
+      if(vals.length) stTbFrom = 'recent';
     } else if(b.toggleDefault!=null){
       const vals = recent.map(x=>(x.fixedToggle||{})[b.id]).filter(v=>typeof v==='boolean');
       stFixedToggle[b.id] = vals.length ? (vals.filter(Boolean).length*2 >= vals.length) : b.toggleDefault;
@@ -2313,8 +2318,7 @@ function rememberCuriosity(q){
 }
 function learnerFirst(){
   const tb = session && session.taskBlocks; if(!tb) return false;
-  const vals = Object.values(tb).filter(v=>typeof v==='number');
-  return vals.length > 0 && vals.reduce((a,b)=>a+b,0)/vals.length <= 40;
+  return CS.learnerFirstFromShares(TASK_BLOCKS, tb); // 막대 평균이 '내가 먼저 해요' 구간 이하(share-levels.js)
 }
 function taskById(id){ return (session.tasks||[]).find(x=>x.id===id) || null; }
 // 학습자 시도를 과업 명세의 성공 기준에 비추어 진단한다(temperature 0 — 같은 시도면 같은 진단).
@@ -3165,8 +3169,9 @@ function openSessDetail(s){
     return `<div class="sd-turn ${mine?'me':''}"><div class="r">${mine?'나':'AI'}</div><div>${body}</div></div>`;
   }).join('') || '<p class="hint">주고받은 이야기가 없어요.</p>';
   const tb = s.taskBlocks||{};
-  const tbAi = TASK_BLOCKS.filter(b=> b.fixed==='ai' || (!b.fixed && (tb[b.id]==null || tb[b.id]>=50))).map(b=>b.label);
-  const tbMe = TASK_BLOCKS.filter(b=> b.fixed==='me' || (!b.fixed && tb[b.id]!=null && tb[b.id]<50)).map(b=>b.label);
+  // (2026-12) 막대 구간 그대로(share-levels.js): 같이 한 일은 따로 보이지 않고 AI 쪽에 넣지 않는다
+  const tbAi = TASK_BLOCKS.filter(b=> b.fixed==='ai' || (!b.fixed && tb[b.id]!=null && tb[b.id]>60)).map(b=>b.label);
+  const tbMe = TASK_BLOCKS.filter(b=> b.fixed==='me' || (!b.fixed && tb[b.id]!=null && tb[b.id]<=60)).map(b=>b.label + (!b.fixed && tb[b.id]>30 ? '(같이)' : ''));
   $('#sess-detail-body').innerHTML = `
     <div>
       <div style="font-weight:800;font-size:15px">${emo} ${esc(s.ctx.std)}</div>
@@ -3361,7 +3366,7 @@ let stSupport = 'high';
 let stTaskBlocks = null;   // { taskId: 0~100 }, 다(가변) 5개 전용 — 50 이상=AI, 미만=학습자
 let stFixedToggle = null;  // { taskId: boolean }, 가(고정·AI) 3개 전용 — "AI가 바로 나설지"
 function initTaskBlocks(){
-  stTaskBlocks = {}; stFixedToggle = {};
+  stTaskBlocks = {}; stFixedToggle = {}; stTbTouched = new Set(); stTbFrom = 'default';
   TASK_BLOCKS.forEach(b=>{ if(!b.fixed) stTaskBlocks[b.id] = b.def; else if(b.toggleDefault!=null) stFixedToggle[b.id] = b.toggleDefault; });
 }
 // 요청사항(13번째 피드백): PDF 원리5-지침2 그대로 — 슬라이더(다) + 토글(가)로 렌더링.
@@ -3372,12 +3377,9 @@ function tbSliderLabel(v){ return CS.sliderLabel(v); }
 function isElemBand(){ const b = CS.uiBand($('#st-band') && $('#st-band').value); return b==='초저' || b==='초고'; }
 // (2차 평가, 실제 모델 검증에서 발견) stSupport가 늘 'high'라 나누기 설정이 시작 도움 크기에 반영되지 않았다.
 // 학습자가 '내가 먼저'(또는 AI 몫을 40 이하로)를 고르면 '조금', '같이 해요'면 '보통', 그 밖(기본값 포함)은 예전처럼 '많이'.
-function startSupport(){
-  const pr = CS.presetOf(TASK_BLOCKS, stTaskBlocks || {});
-  if(pr==='me' || avgAiShare(stTaskBlocks) <= 40) return 'low';
-  if(pr==='half') return 'mid';
-  return stSupport || 'high';
-}
+// (2026-12 슬라이더 의미) 시작 도움 크기는 막대 평균 구간에서 바로 정한다(js/lib/share-levels.js).
+// 평균 AI 몫 ≤30 → 조금, ≤60 → 보통(기본값 '같이 해요'), 그 위 → 많이. 도움 크기가 힌트 사다리 맨 위 칸을 정한다(원리1·5).
+function startSupport(){ return CS.supportFromShares(TASK_BLOCKS, stTaskBlocks || {}); }
 function avgAiShare(tb){ const vals = Object.values(tb||{}).filter(x=>typeof x==='number'); return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : 50; }
 function tbMeterHTML(v){
   if(isElemBand()){ const w = CS.shareWords(v); return `<span class="me">🙋 <b>${w.me}</b></span><span class="ai"><b>${w.ai}</b>${w.ai?' 🤖':''}</span>`; }
@@ -3385,14 +3387,17 @@ function tbMeterHTML(v){
 }
 function renderTaskBrief(){
   const el = $('#tb-brief'); if(!el || !stTaskBlocks) return;
-  const { aiMore, meMore, aiAlways, meAlways } = CS.taskSplit(TASK_BLOCKS, stTaskBlocks, stFixedToggle);
+  const { aiAlways, meAlways } = CS.taskSplit(TASK_BLOCKS, stTaskBlocks, stFixedToggle);
+  // (2026-12) 막대 구간 그대로: 내 몫(내가 해요·내가 먼저) / 같이 / AI 몫(AI가 먼저·AI가 해요)
+  const lv = CS.sharesByLevel(TASK_BLOCKS, stTaskBlocks);
+  const meMore = lv.me.concat(lv.me_hint), together = lv.together, aiMore = lv.ai_draft.concat(lv.ai);
   // (WP1-1) 슬라이더 바로 아래 "지금 선택" 한 줄 — 밀 때마다 바로 바뀐다
   const live = $('#tb-live');
 const tbChips = a => a.length ? a.map(x=>`<i>${esc(x)}</i>`).join('') : '<em>없음</em>';
-  if(live) live.innerHTML = `<div class="tbl-col me"><b>🙋 내가 맡아요</b><span>${tbChips(meMore)}</span></div><div class="tbl-col ai"><b>🤖 AI가 맡아요</b><span>${tbChips(aiMore)}</span></div>`;
+  if(live) live.innerHTML = `<div class="tbl-col me"><b>🙋 내가 맡아요</b><span>${tbChips(meMore)}</span></div><div class="tbl-col"><b>🤝 같이 해요</b><span>${tbChips(together)}</span></div><div class="tbl-col ai"><b>🤖 AI가 맡아요</b><span>${tbChips(aiMore)}</span></div>`;
   const pr = CS.presetOf(TASK_BLOCKS, stTaskBlocks);
   document.querySelectorAll('.tb-preset').forEach(b=>b.classList.toggle('is-selected', b.dataset.preset===pr));
-  el.innerHTML = `<b>AI가 더 맡아요</b><span>${esc([...aiMore].join(' · ')||'없음')}</span><b>내가 더 맡아요</b><span>${esc(meMore.join(' · ')||'없음')}</span><b>AI가 항상</b><span>${esc(aiAlways.join(' · '))}</span><b>내가 항상</b><span>${esc(meAlways.join(' · '))}</span>`;
+  el.innerHTML = `<b>AI가 더 맡아요</b><span>${esc([...aiMore].join(' · ')||'없음')}</span><b>같이 해요</b><span>${esc(together.join(' · ')||'없음')}</span><b>내가 더 맡아요</b><span>${esc(meMore.join(' · ')||'없음')}</span><b>AI가 항상</b><span>${esc(aiAlways.join(' · '))}</span><b>내가 항상</b><span>${esc(meAlways.join(' · '))}</span>`;
 }
 function renderTaskBlocks(){
   const sliderBox = $('#tb-sliders'), toggleBox = $('#tb-toggles');
@@ -3404,9 +3409,10 @@ function renderTaskBlocks(){
     // (WP1-1, 전문가4·2) 예전엔 왼쪽 끝 라벨이 "AI가 맡아요"인데 값 0은 실제로 학습자 담당이라 정반대로 보였다.
     // 값의 뜻(오른쪽=AI)은 그대로 두고 라벨·aria·툴팁을 맞춘다. 끝 라벨은 학년군 문구(UI_COPY)를 쓴다.
     const ub = CS.uiBand($('#st-band') && $('#st-band').value);
-    return `<div class="tb-slide-row tbx-row"><div class="tb-slide-label"><span>${esc(b.label)}</span><span class="tb-slide-val" data-for="${b.id}">${tbSliderLabel(v)}</span></div>
+    return `<div class="tb-slide-row tbx-row"><div class="tb-slide-label"><span>${esc(b.label)}</span><span class="tb-slide-val" data-for="${b.id}">${esc(CS.shareLevelOf(v).name)}</span></div>
       <div class="tbx-meter" data-meter="${b.id}">${tbMeterHTML(v)}</div>
-      <input type="range" class="tb-slide tbx-range" style="--p:${100 - v}%" aria-label="${esc(b.label.replace(/^\S+\s/,''))} — 오른쪽으로 밀수록 내가, 왼쪽으로 밀수록 AI가 더 맡아요" title="오른쪽으로 밀면 내가, 왼쪽으로 밀면 AI가 더 맡아요" data-id="${b.id}" min="0" max="100" step="10" value="${100 - v}">
+      <div class="tb-slide-say" data-say="${b.id}">${esc(CS.shareLine(b.id, v))}</div>
+      <input type="range" class="tb-slide tbx-range" style="--p:${100 - v}%" aria-label="${esc(b.label.replace(/^[^\p{L}\p{N}]+\s/u,''))} — 오른쪽으로 밀수록 내가, 왼쪽으로 밀수록 AI가 더 맡아요" title="오른쪽으로 밀면 내가, 왼쪽으로 밀면 AI가 더 맡아요" data-id="${b.id}" min="0" max="100" step="10" value="${100 - v}">
       <div class="tb-slide-ends tbx-ends"><span>← ${esc(CS.uiCopy(ub,'slider.right'))}</span><span>${esc(CS.uiCopy(ub,'slider.mid'))}</span><span>${esc(CS.uiCopy(ub,'slider.left'))} →</span></div>
     </div>`;
   }).join('');
@@ -3550,6 +3556,8 @@ function startSession(){
     strategies:[], strategyLabel:null, strategyReason:'', strategyChangeLog:[], stratTurnIdx:0, stratDone:{}, stratRounds:{},
     // 원리5: 대화 시작 전 학습자-AI 과업 분담을 명시(다=슬라이더 값, 가=AI 호출 토글).
     taskBlocks: { ...stTaskBlocks }, fixedToggle: { ...stFixedToggle },
+    // (2026-12) 학습자가 직접 정했는지: 'learner'(건드림) | 'recent'(최근 평균 그대로) | 'default'(기본값 그대로), 건드린 항목
+    taskBlocksSource: stTbTouched.size ? 'learner' : stTbFrom, taskBlocksTouched: [...stTbTouched],
     // AI 도움 정도는 여기(대화 시작 전)에서만 정한다. 대화 중에는 '좋아요' 판단이 쌓일 때만 자동으로 줄어든다.
     // (2차 평가) '내가 먼저 해 볼래요'로 정해도 위쪽 'AI 도움'은 '많이'로 떠서 두 설정이 어긋났다 → 나누기 값에서 시작 도움 크기를 정한다.
     support: startSupport(), supportStart: startSupport(),
@@ -4827,8 +4835,10 @@ async function advancePrep(){
   const g = session.goal ? `학습자는 오늘 "${session.goal}"을(를) 공부하고 싶다고 이미 적었다.` : '';
   await ai(`너는 초·중·고 학생과 함께 공부하는 학습 도우미다. 부드러운 해요체로 인사하고, 오늘 배울 내용 "${session.ctx.std}"를 초등학생도 알아들을 만큼 쉬운 한 문장으로 풀어 말해줘. ${g} 그다음 이제 지금 얼마나 알고 있는지 짧게 확인해볼 거라고 한 문장으로 안내해(질문은 하지 말고, 문항이 곧 화면에 뜬다는 것도 말하지 마라). 질문 없이 안내만 1~2문장.`);
   // (WP1-1-⑤) 시작 화면에서 정한 역할 나누기가 대화에 실제로 반영됨을 한 줄로 보여 준다
-  { const sp = CS.taskSplit(TASK_BLOCKS, session.taskBlocks, session.fixedToggle);
-    if(sp.meMore.length) pushNote(CS.COPY.greetPlanLead + sp.meMore.join(' · ') + ' — AI는 내가 먼저 해 볼 때까지 기다려요.'); }
+  { const lv = CS.sharesByLevel(TASK_BLOCKS, session.taskBlocks);
+    const mine = lv.me.concat(lv.me_hint);
+    if(mine.length) pushNote(CS.COPY.greetPlanLead + mine.join(' · ') + ' — AI는 내가 먼저 해 볼 때까지 기다려요.');
+    if(lv.together.length) pushNote('🤝 같이 하기로 한 일: ' + lv.together.join(' · ') + ' — AI가 앞부분만 보여 주고, 나머지는 내가 해요.'); }
   pushPrevLinkCard(); // 지난번 다짐·어려웠던 점을 이어 보여 준다
   await startActivationQuiz();
 }
@@ -5261,8 +5271,7 @@ function sysPrompt(instruction){
   // 요청사항(13번째 피드백) · 원리5-지침2: 다(가변) 5개는 이제 0~100 슬라이더 값이라, 50을
   // 기준으로 실행에 반영한다(50 이상=AI, 미만=학습자). 가(고정·AI) 3개는 역할 자체은 항상
   // AI 몫이지만, 토글이 꺼져 있으면 "학습자가 먼저 해볼 때까지 나서지 않기"만 별도로 지시한다.
-  const { aiTasks, meTasks } = CS.taskSplit(TASK_BLOCKS, tb, toggle); // (WP1-1) 화면 라벨과 같은 해석 함수
-  const holdBackAi = TASK_BLOCKS.filter(b=> b.fixed==='ai' && b.toggleDefault!=null && toggle[b.id]===false).map(b=>b.label.replace(/^\S+\s/,''));
+  const holdBackAi = TASK_BLOCKS.filter(b=> b.fixed==='ai' && b.toggleDefault!=null && toggle[b.id]===false).map(b=>b.label.replace(/^[^\p{L}\p{N}]+\s/u,''));
   return [
 `당신은 대한민국 2022 개정 교육과정 성취기준 기반 초·중·고 메타인지 학습 튜터입니다. ${CS.toneRule()} ${CS.directiveRule()}`,
 `--- 아래는 너만 보는 내부 설정값이다. 학습자에게 보내는 답변에는 이 라벨·숫자·영단어(예: "지원강도", "high", "70" 같은 수치)를 절대 그대로 옮겨 적지 마라. 그 값에 "맞게 행동"만 하고, 값 자체는 언급하지 마라. ---`,
@@ -5278,7 +5287,7 @@ focusRule(),
 `지원강도(비계) 단계: ${effSupport()} — high면 구체적 힌트, mid면 방향만, low면 되묻는 질문 위주로 행동하되 이 단계명도 말하지 마라(원리1). 학습자가 모르겠다고 하면 같은 질문을 되풀이하지 말고, 더 쉬운 말로 바꾸거나 둘 중 하나를 고르는 질문으로 바꿔라.`,
 `학습자가 고른 공부 방법(인지전략, 여러 개 가능): ${stratLabel}`,
 `그 방법을 고른 이유: ${session.strategyReason || '(아직 없음)'}`,
-`과업 분담(대화 시작 전 학습자가 직접 정함, 원리5): AI가 맡기로 한 일 - ${aiTasks.join(', ')||'(없음)'}. 학습자가 맡기로 한 일(AI가 대신 하면 안 됨) - ${meTasks.join(', ')}. 학습자 몫으로 정해진 일은 절대 대신 해주지 말고, 학습자가 직접 하도록 짧게 유도만 하라.${holdBackAi.length ? ` 다만 다음은 원래 네 몫이지만 학습자가 "먼저 스스로 해보고 싶다"고 정했다 — 학습자가 시도할 때까지 먼저 나서지 말고 기다려라: ${holdBackAi.join(', ')}.` : ''}`,
+`과업 분담(대화 시작 전 학습자가 막대로 정함, 원리5). 일마다 아래 정해진 방식대로만 행동하라.\n${CS.sharePrompt(TASK_BLOCKS, tb)}\n항상 학습자 몫: ${TASK_BLOCKS.filter(b=>b.fixed==='me').map(b=>b.label.replace(/^[^\p{L}\p{N}]+\s/u,'')).join(', ')} — 대신 하지 마라.${holdBackAi.length ? ` 다만 다음은 원래 네 몫이지만 학습자가 "먼저 스스로 해보고 싶다"고 정했다 — 학습자가 시도할 때까지 먼저 나서지 말고 기다려라: ${holdBackAi.join(', ')}.` : ''}`,
 ragBlock ? `[교육과정 원문 근거 — 교육부 고시 원문에서 지금 대화와 가까운 부분] ${ragBlock}
 사실(개념의 뜻·관계·용어)은 위 원문 근거와 일반적인 교과 지식 범위 안에서만 말하라. 원문에 없는 수치·사례·인용을 지어내지 말고, 확실하지 않으면 "확실하지 않으니 교과서에서 함께 확인해 봐요"라고 말하라. 원문의 [코드·종류] 표시는 학습자에게 말하지 마라.` : '',
 (session.ctx.misconceptions && session.ctx.misconceptions.length) ? `이 내용의 대표 오개념(너만 참고): ${session.ctx.misconceptions.join(' / ')} — 학습자가 이쪽으로 말하면 정답을 바로 말하지 말고 반례를 떠올리게 하는 질문으로 이끈다.` : '',
@@ -5431,18 +5440,12 @@ async function ai(instruction, kind, structOffer, opts){
     // (원리5) 역할 분담 지키기: 학습자가 맡기로 한 일을 AI가 대신 해 버렸는지 매 응답 검사하고, 그랬으면 한 번 다시 만든다.
     // 프롬프트 지시만으로는 보장이 안 되므로 출력 단계에서 확인하고, 검사·위반·수정 횟수를 기록해 교사·연구진이 지킴률을 볼 수 있게 한다.
     if(session.phase==='explore' && session.cycleStarted && !opts.reveal){
-      const rg = await checkRoleSplit(outText);
+      // (2026-12) 막대 구간 표(share-levels.js) 그대로 검사하고, 위반이면 그 일의 구간에 맞춘 지시로 다시 쓴다.
+      const rg = await checkRoleSplit(outText, async instr => finalizeAiText(scrubOutput(clean(await callLLM(buildMessages(sysPrompt(instruction + ' ' + instr)).concat([tail])))), fin));
       const st = session.roleStats = session.roleStats || { checked:0, violated:0, fixed:0 };
       if(rg.checked) st.checked++;
-      if(rg.violated){
-        st.violated++; flag('role-split', outText, { task: rg.task });
-        try{
-          const t5 = await callLLM(buildMessages(sysPrompt(instruction + ` (역할 분담 위반: 학습자가 맡기로 한 "${rg.task}"을(를) 네가 대신 했다. 대신 하지 말고, 학습자가 직접 하도록 첫걸음만 안내하는 말로 다시 써라.)`)).concat([tail]));
-          const c5 = finalizeAiText(scrubOutput(clean(t5)), fin);
-          const rg2 = await checkRoleSplit(c5);
-          if(!rg2.violated){ outText = c5; st.fixed++; }
-        }catch(e){ /* 다시 만들기 실패 시 원래 응답을 둔다(기록은 남음) */ }
-      }
+      if(rg.violated){ st.violated++; flag('role-split', outText, { task: rg.task }); }
+      if(rg.fixed){ outText = rg.text; st.fixed++; }
     }
     $('#pending')?.remove();
     pushAi(outText, passKind, kind==='struct-offer' ? structOffer : null);
@@ -5975,6 +5978,14 @@ function tagCounts(){
 function syncReflectA(){
   const { self, ai_, total } = tagCounts();
   $('#tag-counter').textContent = `🧠 내가 ${self} · 🤖 AI ${ai_}`;
+  // (2026-12, 원리11) 처음 정한 분담(막대)과 내가 표시한 '누가 이끌었나'를 나란히 보여 준다
+  if(session.taskBlocks){
+    const pva = CS.planVsActual(TASK_BLOCKS, session.taskBlocks, { self, ai: ai_ });
+    session.reflect.planVsActual = pva;
+    let box = $('#plan-vs-actual');
+    if(!box){ const tl = $('#timeline'); if(tl){ tl.insertAdjacentHTML('beforebegin', '<p class="hint" id="plan-vs-actual" style="margin:0 0 10px"></p>'); box = $('#plan-vs-actual'); } }
+    if(box) box.textContent = pva.actualMe==null ? '내가 쓴 말에 표시하면, 처음에 정한 나누기와 비교해 보여 줘요.' : CS.planVsActualText(pva, CS.uiBand(session.ctx && session.ctx.grade)==='초저' || CS.uiBand(session.ctx && session.ctx.grade)==='초고');
+  }
   // 가짓수 제한은 없앴다. 최소한 하나는 골라야 다음으로 갈 수 있게만 해서, 아무것도 안 고르고
   // 그냥 넘어가는 것만 막는다.
   syncReflectGate();
@@ -6535,17 +6546,21 @@ function init(){
     s.style.setProperty('--p', s.value + '%');
     const mt = document.querySelector(`.tbx-meter[data-meter="${s.dataset.id}"]`); if(mt) mt.innerHTML = tbMeterHTML(100 - (+s.value));
     // 끌고 있는 막대를 다시 그리면 손을 떼게 되므로 글자만 바꾼다
-    const lab = document.querySelector(`.tb-slide-val[data-for="${s.dataset.id}"]`); if(lab) lab.textContent = tbSliderLabel(100 - (+s.value));
+    const lab = document.querySelector(`.tb-slide-val[data-for="${s.dataset.id}"]`); if(lab) lab.textContent = CS.shareLevelOf(100 - (+s.value)).name;
+    const say = document.querySelector(`.tb-slide-say[data-say="${s.dataset.id}"]`); if(say) say.textContent = CS.shareLine(s.dataset.id, 100 - (+s.value));
+    stTbTouched.add(s.dataset.id);
     renderTaskBrief();
   });
   document.querySelector('.tb-presets').addEventListener('click', e=>{
     const b = e.target.closest('.tb-preset'); if(!b) return;
     stTaskBlocks = CS.applyPreset(TASK_BLOCKS, stTaskBlocks, b.dataset.preset);
+    stTbTouched.add('preset:' + b.dataset.preset);
     renderTaskBlocks();
   });
   $('#tb-toggles').addEventListener('change', e=>{
     const c = e.target.closest('.tb-ai-toggle'); if(!c) return;
     stFixedToggle[c.dataset.id] = c.checked;
+    stTbTouched.add(c.dataset.id);
     renderTaskBlocks();
   });
 
