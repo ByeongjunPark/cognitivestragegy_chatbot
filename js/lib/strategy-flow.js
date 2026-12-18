@@ -1,0 +1,99 @@
+/* 인지전략 탭 흐름 — 순수 함수 모음 (2026-12, 사용자 요청 "인지전략 선택 탭 흐름 정비")
+   논문 흐름(원리8·9): 방법과 까닭 고르기 → 방법 안내 → 그 방법으로 과업 → AI 피드백·점검 → 학습자가 다음을 고름
+   (계속·다음 과업·다른 방법·마치기). 예전에는 까닭 다음에 '발문(ask)' 한 턴이 끼어 학생이 답해도 그 답이
+   쓰이지 않았고, 모델이 앞 질문("그 방법을 고른 까닭이 뭐예요?")을 그대로 되풀이한 말풍선 아래에 과업 카드가 붙었다. */
+(function (root) {
+  const CS = root.CS = root.CS || {};
+
+  // 원리1(지원 구체성의 적응적 감소)·원리8: 고른 방법을 보여 주되, 도움이 줄수록 안내도 짧아진다.
+  // support: 'high' | 'mid' | 'low', band: 'lo' | 'mid' | 'hi' | 'hs' (초3~4 / 초5~6 / 중 / 고1)
+  function strategyGuide(strat, opts) {
+    if (!strat) return null;
+    const o = opts || {};
+    const support = o.support || 'mid';
+    const elem = o.band === 'lo' || o.band === 'mid';
+    const tips = (strat.tips || []).filter(Boolean);
+    let n = support === 'high' ? 3 : support === 'mid' ? 2 : 0;
+    if (elem && n > 2) n = 2; // 초등은 두 걸음까지만 보여 준다(분량 규칙)
+    return {
+      id: strat.id,
+      title: `${strat.emoji ? strat.emoji + ' ' : ''}${strat.label}`,
+      desc: String(strat.desc || ''),
+      steps: tips.slice(0, n),
+      faded: n === 0
+    };
+  }
+
+  // 원리9(점검 결과에 근거한 조정)·원리2(다음 단계는 학습자가 고름): 피드백 뒤에 고를 수 있는 길과 추천 하나.
+  // ev: 마지막 진단 {level 0|1|2, strategyUsed}, tries: 이 과업 시도 수, rounds: 이 방법으로 낸 과업 수,
+  // nextLabel: 아직 안 해 본 다른 방법 이름(없으면 null)
+  function decisionOptions(input) {
+    const i = input || {};
+    const ev = i.ev || null;
+    const level = ev ? ev.level : null;
+    const used = ev ? ev.strategyUsed !== false : true;
+    const tries = i.tries || 0;
+    const rounds = i.rounds || 0;
+    const opts = [];
+    opts.push({ k: 'retry', label: '고쳐서 다시 해 볼래요' });
+    opts.push({ k: 'next_task', label: '같은 방법으로 하나 더' });
+    if (i.nextLabel) opts.push({ k: 'next_strat', label: `${i.nextLabel}(으)로 해 볼래요` });
+    opts.push({ k: 'change', label: '방법 바꾸기' });
+    opts.push({ k: 'finish', label: '이제 마칠래요' });
+    let rec, why;
+    if (level === 2 && used) {
+      if (rounds >= 2) { rec = i.nextLabel ? 'next_strat' : 'finish'; why = '이 방법으로 두 번 해냈어요.'; }
+      else { rec = 'next_task'; why = '이 방법을 잘 썼어요. 한 번 더 해 보면 확실해져요.'; }
+    } else if (level === 2 && !used) {
+      rec = 'retry'; why = '답은 맞았는데 고른 방법은 아직 안 썼어요.';
+    } else if (level === 1) {
+      rec = 'retry'; why = '고칠 점 하나만 고치면 돼요.';
+    } else if (level === 0 && tries >= 2) {
+      rec = 'change'; why = '두 번 해도 막혔어요. 다른 방법이 맞을 수도 있어요.';
+    } else {
+      rec = 'retry'; why = '고칠 점을 보고 한 번 더 해 봐요.';
+    }
+    if (!opts.some(x => x.k === rec)) rec = 'retry';
+    return { options: opts, recommend: rec, why };
+  }
+
+  // 원리3(과정 기록·시각화): 지금까지 과업 진단을 한 줄로. AI 판단이므로 학습자가 '판단하기'로 다르게 볼 수 있다(원리2·10).
+  const LV = ['아직', '일부', '대부분'];
+  function growthLine(evals) {
+    const es = (evals || []).filter(e => e && typeof e.level === 'number');
+    if (!es.length) return '';
+    const path = es.slice(-4).map(e => LV[e.level]).join(' → ');
+    const used = es.filter(e => e.strategyUsed !== false).length;
+    return `내 답: ${path} · 고른 방법을 쓴 답 ${used}/${es.length}번`;
+  }
+
+  // 같은 질문·같은 말 되풀이 막기: 새 말이 최근 AI 말과 거의 같거나, 이미 한 질문을 다시 하면 true
+  function norm(s) { return String(s || '').replace(/[^가-힣A-Za-z0-9]/g, ''); }
+  function questionsOf(s) {
+    return String(s || '').split(/(?<=[.!?？。])\s*/).map(x => x.trim()).filter(x => /[?？]$/.test(x)).map(norm).filter(x => x.length >= 6);
+  }
+  function bigrams(s) { const a = []; for (let k = 0; k < s.length - 1; k++) a.push(s.slice(k, k + 2)); return a; }
+  function overlap(a, b) {
+    const A = bigrams(a), B = new Set(bigrams(b));
+    if (!A.length || !B.size) return 0;
+    return A.filter(x => B.has(x)).length / A.length;
+  }
+  function repeatsEarlier(text, prevTexts) {
+    const t = norm(text);
+    if (t.length < 6) return false;
+    const prev = (prevTexts || []).filter(Boolean);
+    for (const p of prev) {
+      const pn = norm(p);
+      if (pn && (pn === t || (t.length >= 12 && overlap(t, pn) >= 0.8))) return true;
+    }
+    const qs = questionsOf(text);
+    if (!qs.length) return false;
+    const prevQs = prev.flatMap(questionsOf);
+    return qs.some(q => prevQs.some(pq => q.includes(pq) || pq.includes(q) || overlap(q, pq) >= 0.8));
+  }
+
+  CS.strategyGuide = strategyGuide;
+  CS.decisionOptions = decisionOptions;
+  CS.growthLine = growthLine;
+  CS.repeatsEarlier = repeatsEarlier;
+})(typeof window !== 'undefined' ? window : globalThis);

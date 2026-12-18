@@ -15,6 +15,7 @@
 <script src="js/lib/ladder.js"></script>
 <script src="js/lib/goal-examples.js"></script>
 <script src="js/lib/share-levels.js"></script>
+<script src="js/lib/strategy-flow.js"></script>
 <script src="js/lib/scoring.js"></script>
 <script src="js/lib/rag.js"></script>
 <script src="js/lib/dialogue.js"></script>
@@ -2222,7 +2223,7 @@ async function issueTask(strat, leadInstr){
     : ` 지금 방법(${strat?strat.label:'선택한 방법'})의 원칙에 맞는 과업 1개를 내라: ${strat?STRAT_TASK_GUIDE[strat.id]:''}`;
   const structHint = offerStructs ? ` 표·마인드맵·사슬 같은 활동판은 화면에 버튼으로 따로 뜨니, 네가 직접 만들어 보여주지 마라.` : '';
   session._suppressCp = true;
-  try{ await ai(leadInstr + specInstr + structHint + ` "~해 볼까요?"처럼 허락을 구하지 말고 "~를 해 봐요"처럼 과업을 분명히 내려라.`, offerStructs ? 'struct-offer' : null, offerStructs); } finally { session._suppressCp = false; }
+  try{ await ai(leadInstr + specInstr + structHint + ` "~해 볼까요?"처럼 허락을 구하지 말고 "~를 해 봐요"처럼 과업을 분명히 내려라.`, offerStructs ? 'struct-offer' : null, offerStructs, spec ? { repeatFallback: CS.COPY.taskFallback(spec.task) } : {}); } finally { session._suppressCp = false; }
   if(spec){
     const t = [...session.turns].reverse().find(x=>x.role==='ai' && !x.structured);
     if(t) t.taskId = spec.id;
@@ -2383,6 +2384,7 @@ function evalCardHTML(ev){
   return `<div class="task-card eval"><div class="tc-head">AI가 본 내 답 — ${lv} <span class="tc-sub">(아니라고 생각하면 "판단하기")</span></div>
     ${good?`<div class="tc-row"><b>👍 잘한 점</b> ${esc(good)}</div>`:''}
     ${fix?`<div class="tc-row"><b>👉 고칠 점</b> ${esc(fix)}</div>`:''}
+    <div class="tc-row"><b>🧭 고른 방법</b> ${ev.strategyUsed!==false?'이번 답에 썼어요':'이번 답에서는 아직 안 보여요'}</div>
   </div>`;
 }
 function isAnswerRequest(v){
@@ -4100,6 +4102,8 @@ function renderStream(){
       }
       if(t.kind==='source-card'){ box.insertAdjacentHTML('beforeend', `<div class="msg note">${sourceCardHTML(t)}</div>`); return; }
       if(t.kind==='prev-link'){ box.insertAdjacentHTML('beforeend', `<div class="msg note">${prevLinkCardHTML(t)}</div>`); return; }
+      if(t.kind==='strat-guide'){ box.insertAdjacentHTML('beforeend', `<div class="msg note">${stratGuideHTML(t)}</div>`); return; }
+      if(t.kind==='flow-decide'){ box.insertAdjacentHTML('beforeend', `<div class="msg note">${flowDecideHTML(t)}</div>`); return; }
       if(t.kind==='next-strat'){ const nx = t.next ? STRATS.find(x=>x.id===t.next) : null, dn = STRATS.find(x=>x.id===t.done);
         const goLabel = nx ? `${nx.emoji} ${esc(nx.label)}(으)로 해 보기` : '이 정도면 됐어요';
         const doneNote = t.go ? (nx ? `"${esc(nx.label)}"(으)로 넘어갔어요.` : '이 정도면 됐다고 했어요.') : '지금 방법으로 계속해요.';
@@ -4550,6 +4554,8 @@ async function reviewStruct(tid){
   await ai(instr, null, null, { maxLen:650, noNewTask:true });
   const at = [...session.turns].reverse().find(x=>x.role==='ai' && !x.structured);
   if(at && ev){ at.evalId = ev.id; at.evalTaskId = spec.id; renderStream(); }
+  // (2026-12 흐름 정비) 새 흐름에서는 활동판 검토 뒤에도 같은 '다음엔 어떻게 할까요?' 카드로 학습자가 고른다(원리2·9).
+  if(session.flow && ev){ if(doneStrat && session.stratDone) delete session.stratDone[doneStrat.id]; pushDecision(spec, ev); return; }
   if(doneStrat){
     // 버그 수정(요청사항 17번째 피드백): 전에는 다음으로 넘길 방법이 없으면(마지막 하나
     // 남은 방법) 카드도 없이 조용히 stratDone만 켜 버렸다 — 겉으로는 아무 설명도 없는데
@@ -5418,6 +5424,13 @@ async function ai(instruction, kind, structOffer, opts){
     // (WP1-4·3-1·3-3) 비문·추궁형·용어 위반·질문 여러 개·반말이 보이면 무엇이 문제인지 알려 주고 한 번만 다시 만든다
     { const iss = qualityIssues(text, opts);
       if(iss.length){ try{ const t3 = await callLLM(buildMessages(sysPrompt(instruction + retryWarning(iss, text))).concat([tail])); if(qualityIssues(t3, opts).length < iss.length) text = t3; }catch(e){} } }
+    // (2026-12 흐름 정비) 앞에서 한 말·질문을 그대로 되풀이하면(예: 과업을 내야 할 때 "그 방법을 고른 까닭이 뭐예요?"를 또 함) 한 번 다시 만들고,
+    // 그래도 같으면 opts.repeatFallback(과업 문장 등 고정 문구)으로 바꾼다. 아이들이 같은 질문을 두 번 보지 않게 한다.
+    { const prevAi = recentAiTexts(4);
+      if(CS.repeatsEarlier(text, prevAi)){
+        try{ const tr = await callLLM(buildMessages(sysPrompt(instruction)).concat([{ role:'system', content: tail.content + '\n(경고: 방금 답은 앞에서 한 말이나 질문을 그대로 되풀이했다. 앞의 말은 다시 하지 말고, 이번 지시만 새로 써라.)' }]));
+          if(!CS.repeatsEarlier(tr, prevAi)) text = tr; else if(opts.repeatFallback) text = opts.repeatFallback; }catch(e){ if(opts.repeatFallback) text = opts.repeatFallback; }
+      } }
     const clean = raw => { let c = stripTaskDump(stripMetaLeak(stripLeakedParams(stripMarkdown(raw))), fallbackTail);
       if(opts.noNewTask) c = dropNewProblems(c);
       c = CS.softenSentenceDemand(c); // (실제 모델 검증) 규칙으로 막아도 "한 문장으로 써"가 계속 나와 코드로 바꾼다
@@ -5747,10 +5760,11 @@ function sendChat(){
     if(session.prepStep==='reason'){
       // 원리8: 인지 전략 최종 선택의 "근거"를 학습자 스스로 말하게 한다. 이 이유가 이후 대화 전체의 시스템 프롬프트에 계속 실린다.
       session.strategyReason = v;
-      session.prepStep='ready'; session.cycleStarted=true; session.cycleIdx=1; session.cycleNow='ask'; paintPhase();
+      // (2026-12 흐름 정비) 예전엔 여기서 '발문(ask)' 한 턴을 더 거쳐 과업으로 갔다. 학생 답이 쓰이지 않았고, 과업 말풍선이
+      // 앞 질문을 되풀이하기도 했다. 논문 흐름(원리8: 방법+까닭 → 원리9: 그 방법으로 수행·AI 피드백)대로 바로 방법 안내와 과업으로 간다.
+      session.prepStep='ready'; session.cycleStarted=true; paintPhase();
       maybePushSourceCard(); // (WP3-5) 교과 자료 카드(원문 발췌·출처 표시)
-      const strat = currentApplyStrat();
-      ai(`학습자가 "${session.strategyLabel}" 방법을 골랐고, 고른 까닭은 "${v}"이다. 첫 문장은 고른 방법을 받아 주는 짧은 말 한 마디로만 써라(까닭을 풀이하거나 평가하지 말고, '추천 표시' 같은 화면 이야기는 하지 마라). 이어서 오늘 성취기준의 핵심 개념(교육과정 해설에 나온 개념) 하나를 이해해야만 답할 수 있는 요청을 딱 1개 해라. ${strat?strat.verb:'스스로 생각하도록'} 하는 요청이어야 하고, 무엇을 어떤 형식(예: 한 문장으로)으로 쓰면 되는지 분명히 말해라. 개념과 상관없는 장소·상황 묘사만 요구하지 마라. 요청 뒤에 다른 질문이나 '~해 볼까요?'를 덧붙이지 마라.`);
+      startStrategy(currentApplyStrat());
       return;
     }
     { const pick = strategyFromText(v);
@@ -5768,7 +5782,8 @@ function sendChat(){
     session.awaitingChangeReason = false;
     const log = session.strategyChangeLog[session.strategyChangeLog.length-1];
     if(log) log.reason = v;
-    ai('학습자가 방금 방법을 바꾼 이유를 말했다. 그 이유를 존중하며 짧게 반응하고(맞다 틀리다 평가하지 말고), 바뀐 방법에 맞춰 다음 사고를 끌어내는 질문 1개를 던진다.');
+    // (2026-12 흐름 정비) 원리9: 바꾼 까닭을 받은 뒤 새 방법의 안내 카드와 그 방법의 과업으로 바로 간다(질문 한 턴을 더 끼우지 않는다).
+    startStrategy(currentApplyStrat(), `학습자가 방법을 "${session.strategyLabel}"(으)로 바꿨고, 바꾼 까닭은 "${v}"이다. 첫 문장은 그 까닭을 존중하는 짧은 말 한 마디로만 쓰고(맞다 틀리다 평가하지 말고, 까닭을 다시 묻지 마라), 이어서 새 방법으로 할 과업을 낸다.`);
     return;
   }
   if(!delegate && session.phase==='explore' && session.cycleStarted){
@@ -5820,7 +5835,9 @@ function sendChat(){
   // 나선형 순환(원리8·9): 시행(apply)→평가(check)→조정(adjust)이 매 바퀴 반복되며, 조정 단계에서
   // 학습자가 "계속 쓸지 바꿀지"를 의식적으로 결정한다(실행은 위쪽 [🔄 방법 바꾸기]에서 직접 함).
   const order = ['ask','apply','check','adjust'];
-  const kindNow = order[(session.cycleIdx||0) % 4];
+  // (2026-12 흐름 정비) 새 흐름(session.flow)에서는 학생 말이 늘 '과업 시도'다. 아래 질문·도움 요청 처리는 그대로 쓴다.
+  const inFlow = session.flow==='attempt' || session.flow==='decide';
+  const kindNow = inFlow ? 'check' : order[(session.cycleIdx||0) % 4];
   // (개선) 순환이 "학습자 메시지 수"로만 넘어가서, 과업을 내 준 직후 학습자가 과업 대신 질문
   // ("이게 무슨 뜻이야?")을 해도 곧바로 점검(check) 단계로 넘어가 버렸다. 과업 시도를 기다리는
   // 중(kindNow==='check')에 들어온 도움 요청은 순환을 넘기지 않고 비계(힌트)로만 응답한다(원리9-2).
@@ -5834,6 +5851,16 @@ function sendChat(){
   }
   if(kindNow==='check' && session.currentTask && isHelpRequest(v)){
     ai(`학습자가 과업("${session.currentTask.task}")을 하다가 질문·도움 요청을 했다. 과업을 대신 해주지 말고, 지금 도움 정도에 맞는 단서 1개만 주거나 질문 뜻을 쉬운 말로 풀어준 뒤, 다시 과업을 시도해 보라고 짧게 권해라.`, null, null, { noNewTask:true });
+    return;
+  }
+  if(inFlow){
+    // 원리9: 과업 시도 → 성공 기준에 비춘 진단과 피드백 → 다음 길은 학습자가 고른다(원리2). 고르는 카드가 떠 있을 때
+    // 학생이 그냥 다시 쓰면 '고쳐서 다시 해 보기'로 본다.
+    const spec = session.currentTask;
+    if(!spec){ startStrategy(currentApplyStrat()); return; }
+    closeOpenDecision('retry');
+    session.flow = 'attempt'; session.cycleNow = 'check'; renderCycleStrip();
+    checkWithEvaluation(spec, v, ' (다음에 무엇을 할지, 방법을 바꿀지는 묻지 마라. 화면에 학습자가 고르는 카드가 따로 뜬다.)').then(ev=>{ if(ev) pushDecision(spec, ev); });
     return;
   }
   session.cycleIdx = ((session.cycleIdx||0) + 1) % 4;
@@ -5925,6 +5952,78 @@ function attemptTextFor(spec, chatText){
   const structs = idx>=0 ? session.turns.slice(idx).filter(t=>t.structured) : [];
   const structTxt = structs.map(t=>{ const d = describeStruct(t.structured); return `[${d.label}] ${d.text}`; }).join(' ');
   return [chatText, structTxt].filter(Boolean).join(' / ');
+}
+/* ---------- (2026-12 흐름 정비) 인지전략 탭: 방법 안내 → 과업 → 진단·피드백 → 학습자가 다음 길 고르기 ----------
+   원리8(방법과 까닭) · 원리9(수행 중 AI 피드백·점검, 계속/바꾸기/다시 고르기는 학습자) · 원리1(안내 구체성은 도움 크기에 따라 줄어듦)
+   · 원리2(최종 선택은 학습자) · 원리3(과정 기록). 순수 판단은 js/lib/strategy-flow.js */
+function startStrategy(strat, lead){
+  if(!strat) return;
+  session.stratRounds = session.stratRounds || {};
+  session.stratRounds[strat.id] = (session.stratRounds[strat.id]||0) + 1;
+  session.stratTurnIdx = (session.stratTurnIdx||0) + 1;
+  session.turns.push({ id:uid(), role:'note', kind:'strat-guide', stratId:strat.id, support:session.support||'mid' });
+  session.flow = 'attempt'; session.cycleIdx = 2; session.cycleNow = 'apply'; renderCycleStrip(); renderStream();
+  return issueTask(strat, lead || `학습자가 "${strat.label}" 방법과 그 까닭을 이미 말했다. 화면에 방법 안내 카드가 떠 있으니 방법을 다시 설명하지 말고, 고른 방법이나 까닭을 다시 묻지 마라. 첫 문장부터 이 방법으로 할 과업을 낸다.`);
+}
+function closeOpenDecision(choice){
+  const open = (session.turns||[]).filter(t=>t.kind==='flow-decide' && !t.answered);
+  open.forEach(t=>{ t.answered = choice; });
+  if(open.length) renderStream();
+}
+function pushDecision(spec, ev){
+  const strat = STRATS.find(x=>x.id===spec.stratId) || currentApplyStrat();
+  const doneMap = session.stratDone || {};
+  const next = activeStrats().find(s=>!doneMap[s.id] && (!strat || s.id!==strat.id));
+  const rounds = strat ? ((session.stratRounds||{})[strat.id]||0) : 0;
+  const d = CS.decisionOptions({ ev, tries:(spec.evals||[]).length, rounds, nextLabel: next ? next.label : null });
+  const allEvals = (session.tasks||[]).flatMap(t=>t.evals||[]);
+  session.turns.push({ id:uid(), role:'note', kind:'flow-decide', taskId:spec.id, stratId: strat?strat.id:null, next: next?next.id:null,
+    options:d.options, recommend:d.recommend, why:d.why, growth: CS.growthLine(allEvals), answered:null });
+  session.flow = 'decide'; session.cycleNow = 'adjust'; renderCycleStrip(); renderStream();
+}
+function onDecision(id, k){
+  if(busy) return;
+  const t = (session.turns||[]).find(x=>x.id===id && x.kind==='flow-decide');
+  if(!t || t.answered) return;
+  t.answered = k;
+  (session.flowLog = session.flowLog||[]).push({ at:new Date().toISOString(), taskId:t.taskId, choice:k, recommend:t.recommend }); // 원리3: 학습자가 고른 길 기록
+  const strat = STRATS.find(x=>x.id===t.stratId) || currentApplyStrat();
+  if(k==='retry'){ session.flow = 'attempt'; session.cycleNow = 'check'; renderCycleStrip(); renderStream(); pushNote(CS.COPY.flowRetry); return; }
+  if(k==='next_task'){
+    session.stratRounds = session.stratRounds || {}; if(strat) session.stratRounds[strat.id] = (session.stratRounds[strat.id]||0) + 1;
+    session.flow = 'attempt'; session.cycleNow = 'apply'; renderCycleStrip(); renderStream();
+    issueTask(strat, `학습자가 같은 방법(${strat?strat.label:'고른 방법'})으로 과업을 하나 더 하겠다고 골랐다. 앞 과업과 다른 내용으로 내고, 앞 과업을 다시 설명하지 마라.`);
+    return;
+  }
+  if(k==='next_strat'){
+    const nx = STRATS.find(x=>x.id===t.next);
+    if(strat){ session.stratDone = session.stratDone || {}; session.stratDone[strat.id] = true; }
+    renderStream(); startStrategy(nx || currentApplyStrat()); return;
+  }
+  if(k==='change'){
+    strategyPickMode = 'change'; pendingStrategyPick = (session.strategies||[]).slice();
+    session.flow = 'decide'; renderStream(); pushAi(CS.COPY.flowChangePick, 'strategy-pick'); return;
+  }
+  if(k==='finish'){ session.flow = null; renderStream(); const fb = $('#chat-finish'); if(fb) fb.click(); return; }
+}
+function stratGuideHTML(t){
+  const s = STRATS.find(x=>x.id===t.stratId);
+  const g = CS.strategyGuide(s, { support:t.support, band: CS.capBand(session.ctx && session.ctx.grade) });
+  if(!g) return '';
+  return `<div class="meta-score-card"><div class="msc-title">이 방법으로 해요: ${esc(g.title)}</div>
+    <div class="msc-note">${esc(g.desc)}</div>
+    ${g.steps.length ? `<ol class="sg-steps" style="margin:6px 0 0 18px;padding:0">${g.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>` : ''}</div>`;
+}
+function flowDecideHTML(t){
+  const recOpt = t.options.find(o=>o.k===t.recommend);
+  if(t.answered){
+    const ch = t.options.find(o=>o.k===t.answered);
+    return `<div class="meta-score-card">${t.growth?`<div class="msc-note">${esc(t.growth)}</div>`:''}<div class="msc-note">내가 고른 길: ${esc(ch?ch.label:'고쳐서 다시 해 볼래요')}</div></div>`;
+  }
+  return `<div class="meta-score-card"><div class="msc-title">다음엔 어떻게 할까요? 내가 골라요</div>
+    ${t.growth?`<div class="msc-note">${esc(t.growth)}</div>`:''}
+    ${recOpt?`<div class="msc-note">AI 생각: ${esc(t.why)} 그래서 "${esc(recOpt.label)}"을(를) 권해요.</div>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${t.options.map(o=>`<button type="button" class="btn btn-sm ${o.k===t.recommend?'btn-primary':''} fd-btn" data-id="${t.id}" data-k="${o.k}">${esc(o.label)}</button>`).join('')}</div></div>`;
 }
 async function checkWithEvaluation(spec, chatText, extraInstr){
   if(busy) return;
@@ -6659,6 +6758,8 @@ function init(){
       strategyPickMode = 'initial'; pendingStrategyPick = [];
       renderStream();
       pushNote(CS.COPY.strategyKeepNext);
+      // (2026-12 흐름 정비) 새 흐름에서는 질문 한 턴을 더 끼우지 않고, 지금 과업을 다시 해 보게 둔다(원리2·9).
+      if(session.flow){ session.flow = 'attempt'; session.cycleNow = 'check'; renderCycleStrip(); return; }
       ai(`학습자가 방법을 바꾸지 않고 "${session.strategyLabel}"(으)로 계속하기로 했다. 직전에 어디가 어려웠는지 구체적인 낱말로 짚어 고르거나 한 줄로 쓰게 하는 질문을 1개만 던져라.`, null, null, { noNewTask:true });
       return;
     }
@@ -6694,6 +6795,8 @@ function init(){
       if(t && t.structured){ t.structured.state = t.structured.state||{}; const idx=+di.dataset.idx; t.structured.state[idx]=!t.structured.state[idx]; renderStream(); }
       return;
     }
+    const fdb = e.target.closest('.fd-btn');
+    if(fdb){ onDecision(fdb.dataset.id, fdb.dataset.k); return; }
     const nsb = e.target.closest('.ns-go, .ns-stay');
     if(nsb && !busy){ const t = session.turns.find(x=>x.id===nsb.dataset.id); if(!t || t.answered) return;
       t.answered = true; t.go = nsb.classList.contains('ns-go'); renderStream();

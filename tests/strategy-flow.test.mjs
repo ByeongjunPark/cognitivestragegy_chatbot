@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+import vm from 'vm';
+import { CS, ROOT } from './_load.mjs';
+
+// 인지전략 탭 흐름(2026-12 정비): 방법과 까닭 → 방법 안내 → 과업 → 진단·피드백 → 학습자가 다음 길 고르기 (원리8·9·2·1·3)
+const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const between = (a, b) => { const i = HTML.indexOf(a); assert.ok(i >= 0, a); const j = HTML.indexOf(b, i); assert.ok(j > i, b); return HTML.slice(i, j); };
+const STRATS_SRC = between('const STRATS = [', '\n];') + '\n];';
+const FLOW_SRC = between('function startStrategy(strat, lead){', 'async function checkWithEvaluation(');
+
+// index.html의 실제 흐름 함수를 그대로 꺼내 가짜 화면·가짜 AI로 돌린다
+function harness(opts) {
+  const o = opts || {};
+  const log = [];
+  const ctx = {
+    CS, console,
+    session: { turns: [], strategies: o.strategies || ['elaboration'], support: o.support || 'mid', ctx: { grade: o.grade || '초등학교 5학년' }, tasks: [] },
+    strategyPickMode: 'initial', pendingStrategyPick: [], busy: false,
+    uid: (() => { let n = 0; return () => 'id' + (++n); })(),
+    esc: s => String(s), $: () => null,
+    renderStream() {}, renderCycleStrip() {},
+    pushNote(text) { ctx.session.turns.push({ role: 'note', text }); log.push('note'); },
+    pushAi(text, kind) { ctx.session.turns.push({ role: 'ai', text, kind }); log.push('ai:' + (kind || '')); },
+    issueTask(strat, lead) {
+      const spec = { id: ctx.uid(), stratId: strat.id, task: '과업 ' + strat.id, evals: [] };
+      ctx.session.currentTask = spec; ctx.session.tasks.push(spec);
+      ctx.session.turns.push({ role: 'ai', text: spec.task, taskId: spec.id, lead });
+      log.push('task:' + strat.id);
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(STRATS_SRC + `
+    function activeStrats(){ return STRATS.filter(x => (session.strategies||[]).includes(x.id)); }
+    function currentApplyStrat(){ const list = activeStrats(); if(!list.length) return null; const done = session.stratDone || {}; return list.find(s => !done[s.id]) || list[0]; }
+  ` + FLOW_SRC + ';this.api={startStrategy,pushDecision,onDecision,STRATS,currentApplyStrat};', ctx);
+  ctx.session.turns.push = new Proxy(ctx.session.turns.push, {
+    apply(fn, arr, args) { args.forEach(t => { if (t.kind) log.push(t.kind); }); return fn.apply(arr, args); }
+  });
+  return { ctx, log, api: ctx.api };
+}
+const evalOf = (spec, level, used = true) => { const ev = { level, strategyUsed: used }; spec.evals.push(ev); return ev; };
+
+test('단계 순서: 까닭 → 방법 안내 카드 → 과업 → (시도·진단) → 다음 길 고르기', async () => {
+  const { ctx, log, api } = harness();
+  await api.startStrategy(api.currentApplyStrat());
+  assert.deepEqual(log.slice(0, 2), ['strat-guide', 'task:elaboration']);
+  assert.equal(ctx.session.flow, 'attempt');
+  const spec = ctx.session.currentTask;
+  api.pushDecision(spec, evalOf(spec, 1));
+  assert.equal(log[2], 'flow-decide');
+  assert.equal(ctx.session.flow, 'decide');
+  const card = ctx.session.turns.find(t => t.kind === 'flow-decide');
+  assert.equal(card.recommend, 'retry');
+  assert.ok(card.growth.includes('일부'));
+});
+
+test('과업 말 앞에 질문 턴(예전 발문)이 끼지 않는다: 안내 카드 바로 다음이 과업', async () => {
+  const { log, api } = harness();
+  await api.startStrategy(api.currentApplyStrat());
+  assert.equal(log.indexOf('task:elaboration') - log.indexOf('strat-guide'), 1);
+  assert.ok(!log.some(x => x.startsWith('ai:')), 'AI 질문 턴이 없어야 한다');
+});
+
+test('다음 길: 하나 더 → 같은 방법 새 과업, 다음 방법 → 그 방법 안내와 과업, 마치기 → 흐름 끝', async () => {
+  const { ctx, log, api } = harness({ strategies: ['elaboration', 'monitoring'] });
+  await api.startStrategy(api.currentApplyStrat());
+  let spec = ctx.session.currentTask;
+  api.pushDecision(spec, evalOf(spec, 2));
+  let card = ctx.session.turns.filter(t => t.kind === 'flow-decide').pop();
+  assert.equal(card.recommend, 'next_task');
+  api.onDecision(card.id, 'next_task');
+  assert.equal(log.filter(x => x === 'task:elaboration').length, 2);
+  spec = ctx.session.currentTask;
+  api.pushDecision(spec, evalOf(spec, 2));
+  card = ctx.session.turns.filter(t => t.kind === 'flow-decide').pop();
+  assert.equal(card.recommend, 'next_strat'); // 두 번 해냈으니 다른 방법을 권함
+  api.onDecision(card.id, 'next_strat');
+  assert.deepEqual(log.slice(-2), ['strat-guide', 'task:monitoring']);
+  assert.equal(ctx.session.stratDone.elaboration, true);
+  spec = ctx.session.currentTask;
+  api.pushDecision(spec, evalOf(spec, 2));
+  card = ctx.session.turns.filter(t => t.kind === 'flow-decide').pop();
+  api.onDecision(card.id, 'finish');
+  assert.equal(ctx.session.flow, null);
+  assert.equal(JSON.stringify(ctx.session.flowLog.map(x => x.choice)), JSON.stringify(['next_task', 'next_strat', 'finish'])); // 원리3: 고른 길 기록
+});
+
+test('다시 해 보기는 AI를 부르지 않고, 같은 카드는 두 번 답할 수 없다', async () => {
+  const { ctx, log, api } = harness();
+  await api.startStrategy(api.currentApplyStrat());
+  const spec = ctx.session.currentTask;
+  api.pushDecision(spec, evalOf(spec, 0));
+  const card = ctx.session.turns.find(t => t.kind === 'flow-decide');
+  const before = log.length;
+  api.onDecision(card.id, 'retry');
+  api.onDecision(card.id, 'next_task');
+  assert.deepEqual(log.slice(before), ['note']);
+  assert.equal(ctx.session.flow, 'attempt');
+});
+
+test('방법 바꾸기는 방법 카드만 띄우고 고르는 건 학습자에게 둔다(원리2·9)', async () => {
+  const { ctx, log, api } = harness();
+  await api.startStrategy(api.currentApplyStrat());
+  const spec = ctx.session.currentTask;
+  api.pushDecision(spec, evalOf(spec, 0)); evalOf(spec, 0);
+  api.pushDecision(spec, spec.evals[1]);
+  const card = ctx.session.turns.filter(t => t.kind === 'flow-decide').pop();
+  assert.equal(card.recommend, 'change'); // 두 번 막힘
+  api.onDecision(card.id, 'change');
+  assert.equal(log[log.length - 1], 'ai:strategy-pick');
+  assert.equal(ctx.strategyPickMode, 'change');
+});
+
+test('방법 안내는 도움 크기에 따라 짧아진다(원리1), 초등은 두 걸음까지', () => {
+  const s = { id: 'x', label: '예시로 연결하기', desc: '설명', tips: ['하나', '둘', '셋'] };
+  assert.equal(CS.strategyGuide(s, { support: 'high', band: 'hs' }).steps.length, 3);
+  assert.equal(CS.strategyGuide(s, { support: 'high', band: 'lo' }).steps.length, 2);
+  assert.equal(CS.strategyGuide(s, { support: 'mid', band: 'hi' }).steps.length, 2);
+  const low = CS.strategyGuide(s, { support: 'low', band: 'hs' });
+  assert.equal(low.steps.length, 0); assert.equal(low.faded, true); assert.equal(low.desc, '설명');
+});
+
+test('추천은 진단과 방법 사용에 근거한다(원리9), 고르는 건 학습자', () => {
+  const r = x => CS.decisionOptions(x).recommend;
+  assert.equal(r({ ev: { level: 2, strategyUsed: true }, rounds: 1 }), 'next_task');
+  assert.equal(r({ ev: { level: 2, strategyUsed: true }, rounds: 2, nextLabel: '표·그림으로 정리하기' }), 'next_strat');
+  assert.equal(r({ ev: { level: 2, strategyUsed: true }, rounds: 2 }), 'finish');
+  assert.equal(r({ ev: { level: 2, strategyUsed: false }, rounds: 2 }), 'retry'); // 답은 맞아도 방법을 안 썼으면
+  assert.equal(r({ ev: { level: 1 }, rounds: 1 }), 'retry');
+  assert.equal(r({ ev: { level: 0 }, tries: 2 }), 'change');
+  const d = CS.decisionOptions({ ev: { level: 1 } });
+  assert.ok(d.options.length >= 4 && d.options.some(o => o.k === 'finish'));
+});
+
+test('성장 한 줄: 최근 진단 흐름과 방법을 쓴 횟수', () => {
+  assert.equal(CS.growthLine([]), '');
+  assert.equal(CS.growthLine([{ level: 0, strategyUsed: false }, { level: 1 }, { level: 2 }]), '내 답: 아직 → 일부 → 대부분 · 고른 방법을 쓴 답 2/3번');
+});
+
+test('같은 질문 되풀이 감지: 화면 사례("그 방법을 고른 까닭이 뭐예요?" 반복)', () => {
+  const prev = ['네, 예시로 연결하기를 골랐어요. 그 방법을 고른 까닭이 뭐예요? 아래에서 고르거나 직접 써 주세요.'];
+  assert.equal(CS.repeatsEarlier('네, 예시로 연결하기를 골랐어요. 그 방법을 고른 까닭이 뭐예요?', prev), true);
+  assert.equal(CS.repeatsEarlier('그런데 그 방법을 고른 까닭이 뭐예요?', prev), true);
+  assert.equal(CS.repeatsEarlier('분수를 나눗셈으로 바꾸는 예를 내 경험에서 하나 만들어 봐요.', prev), false);
+  assert.equal(CS.repeatsEarlier('네.', prev), false);
+});
+
+test('index.html 연결: 까닭 질문은 한 번, 까닭 뒤엔 발문 없이 안내·과업, AI 말 되풀이 막기', () => {
+  assert.equal((HTML.match(/suffix:\s*CS\.COPY\.strategyReasonQ/g) || []).length, 1); // 까닭 질문을 붙이는 곳은 처음 고를 때 한 곳뿐
+  const reason = between("if(session.prepStep==='reason'){", 'const pick = strategyFromText(v);');
+  assert.ok(reason.includes('startStrategy(currentApplyStrat())'));
+  assert.ok(!/cycleNow\s*=\s*'ask'/.test(reason), '까닭 다음에 발문(ask) 턴이 없어야 한다');
+  const change = between('if(session.awaitingChangeReason){', 'if(!delegate && session.phase===');
+  assert.ok(change.includes('startStrategy('));
+  const flow = between('if(inFlow){', 'session.cycleIdx = ((session.cycleIdx||0) + 1) % 4;');
+  assert.ok(flow.indexOf('checkWithEvaluation') >= 0 && flow.indexOf('checkWithEvaluation') < flow.indexOf('pushDecision'));
+  const aiFn = between('async function ai(instruction, kind, structOffer, opts){', 'const clean = raw =>');
+  assert.ok(aiFn.includes('CS.repeatsEarlier(text, prevAi)') && aiFn.includes('opts.repeatFallback'));
+  assert.ok(between('async function issueTask(', 'function preJudgeAttempt').includes('repeatFallback: CS.COPY.taskFallback(spec.task)'));
+  assert.ok(HTML.includes("closest('.fd-btn')"));
+  assert.ok(HTML.includes('<script src="js/lib/strategy-flow.js"></script>'));
+});
