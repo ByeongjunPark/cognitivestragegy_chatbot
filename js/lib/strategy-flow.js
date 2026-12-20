@@ -92,6 +92,35 @@
     return qs.some(q => prevQs.some(pq => q.includes(pq) || pq.includes(q) || overlap(q, pq) >= 0.8));
   }
 
+  // 원리1(적응적 지원 감소)의 세 근거: ① 인지전략 선택의 적절성 ② 자기설명의 적절성 ③ 학습 이력에 근거한 교과 이해.
+  // subject: 교과 이해 신호 0~100(과업 진단 + 받은 힌트, ladder.js signalFromAttempt)
+  // fit: 고른 방법 × 내용 성격 적합도 0/1/2(모르면 null), used: 이번 답에 그 방법을 실제로 썼는지
+  // selfExplain: 자기 말로 이유·과정을 설명했는지 0/1/2(모르면 null)
+  function fadeSignal(x) {
+    const i = x || {};
+    const subject = Math.max(0, Math.min(100, Number(i.subject) || 0));
+    const strategy = i.used === false ? 0 : (typeof i.fit === 'number' ? Math.max(0, Math.min(2, i.fit)) * 50 : null);
+    const explain = typeof i.selfExplain === 'number' ? Math.max(0, Math.min(2, i.selfExplain)) * 50 : null;
+    const vals = [subject, strategy, explain].filter(v => v !== null);
+    return { v: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length), bases: { subject, strategy, explain } };
+  }
+  // 최근 신호로 도움을 줄이자고 제안할지. 'lower'만 돌려준다(늘리기는 ladder.js shouldProposeRaise).
+  // 조건: 최근 2개 평균이 기준 이상, 둘 다 50 이상, 마지막 신호의 세 근거가 하나도 50 미만이 아님,
+  // 학습자가 스스로 '잘 모르겠다'(자기평가 2점 이하)고 하지 않았음(원리2: 자기 이해 판단은 학습자 몫).
+  function fadeDecision(recent, opts) {
+    const o = opts || {};
+    const r = (recent || []).slice(-2);
+    if (r.length < 2 || o.support === 'low') return null;
+    if (typeof o.selfRate === 'number' && o.selfRate <= 2) return null;
+    const avg = r.reduce((a, x) => a + x.v, 0) / r.length;
+    if (avg < (o.threshold || 60) || !r.every(x => x.v >= 50)) return null;
+    const b = r[r.length - 1].bases;
+    if (b && Object.values(b).some(v => v !== null && v < 50)) return null;
+    return 'lower';
+  }
+
+  CS.fadeSignal = fadeSignal;
+  CS.fadeDecision = fadeDecision;
   CS.strategyGuide = strategyGuide;
   CS.decisionOptions = decisionOptions;
   CS.growthLine = growthLine;

@@ -28,7 +28,7 @@ test('(2026-12) 예시는 고른 학년·과목 성취기준에서만 나오고 
         ex.forEach(e => {
           assert.ok(own.has(e.code), `${g} ${subj}: ${e.code}`);
           assert.equal(CS.codeBand(e.code), CS.BAND_CODE[band], `${g} ${subj}: ${e.code}`);
-          assert.ok(e.text.endsWith('에 대해 알고 싶어요'));
+          assert.ok(e.text.endsWith('싶어요'), e.text);
         });
       }
     }
@@ -51,5 +51,25 @@ test('(2026-12) 깨진 문장(…관련한 여러, …에 흥미)이나 막연�
     if (!t) continue;
     assert.doesNotMatch(t, /(여러|관련한|흥미)$/, it.code);
     assert.doesNotMatch(t, /^(이해|표현)$/, it.code);
+  }
+});
+
+test('(2026-12 다듬기) 영역 이름 대신 성취기준 속 행동으로: 고1 통합사회 예시', () => {
+  const ex = CS.goalExamples(C, { band: '고등학교 1학년', subj: '통합사회', n: 3 });
+  const texts = ex.map(e => e.text);
+  // 예전: "인간, 사회, 환경과 행복에 대해 알고 싶어요"처럼 단원(영역) 이름 그대로였다
+  assert.ok(texts.every(t => !/(인간, 사회, 환경과 행복|자연환경과 인간)에 대해/.test(t)), texts.join(' / '));
+  assert.ok(texts.some(t => /(비교해 보고|조사해 보고|탐구해 보고|분석해 보고|알아보고) 싶어요$/.test(t)), texts.join(' / '));
+  const it = C['고등학교 1학년']['통합사회'].find(x => x.code === '10통사1-02-01');
+  assert.equal(CS.goalAction(it).text, '행복의 기준을 비교해 보고 싶어요');
+});
+
+test('(2026-12 다듬기) 행동 예시는 꾸밈말 조각·막연한 한 낱말로 시작하지 않는다', () => {
+  for (const band of Object.keys(C)) for (const subj of Object.keys(C[band])) for (const it of C[band][subj]) {
+    const a = CS.goalAction(it);
+    if (!a) continue;
+    assert.doesNotMatch(a.topic, /^(및|이를|그|본)\s/, it.code);
+    assert.doesNotMatch(a.topic, /^(양상|이유|지역|사례|도구|물질)$/, it.code);
+    assert.ok(a.topic.length <= 22, it.code);
   }
 });

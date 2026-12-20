@@ -164,3 +164,33 @@ test('index.html 연결: 까닭 질문은 한 번, 까닭 뒤엔 발문 없이 �
   assert.ok(HTML.includes("closest('.fd-btn')"));
   assert.ok(HTML.includes('<script src="js/lib/strategy-flow.js"></script>'));
 });
+
+test('원리1 세 근거: 교과 이해·전략 선택 적절성·자기설명 적절성으로 신호를 만든다', () => {
+  const a = CS.fadeSignal({ subject: 100, fit: 2, used: true, selfExplain: 2 });
+  assert.equal(a.v, 100); assert.equal(JSON.stringify(a.bases), JSON.stringify({ subject: 100, strategy: 100, explain: 100 }));
+  assert.equal(CS.fadeSignal({ subject: 100, fit: 2, used: false, selfExplain: 2 }).bases.strategy, 0); // 고른 방법을 안 썼으면
+  assert.equal(CS.fadeSignal({ subject: 100, fit: 0, used: true, selfExplain: 2 }).bases.strategy, 0);  // 내용에 안 맞는 방법
+  assert.equal(CS.fadeSignal({ subject: 100, fit: null, used: true, selfExplain: null }).v, 100);       // 모르는 근거는 빼고 계산
+  assert.equal(CS.fadeSignal({ subject: 100, fit: 2, used: true, selfExplain: 0 }).v, 67);
+});
+
+test('도움 줄이기 제안: 세 근거가 모두 일부 이상이고, 학생이 스스로 모르겠다고 하지 않았을 때만(원리1·2)', () => {
+  const good = CS.fadeSignal({ subject: 100, fit: 2, used: true, selfExplain: 2 });
+  const noExplain = CS.fadeSignal({ subject: 100, fit: 2, used: true, selfExplain: 0 });
+  const R = (...xs) => xs.map(x => ({ v: x.v, bases: x.bases }));
+  assert.equal(CS.fadeDecision(R(good, good), { support: 'high' }), 'lower');
+  assert.equal(CS.fadeDecision(R(good, noExplain), { support: 'high' }), null); // 답은 맞았지만 자기설명이 없음
+  assert.equal(CS.fadeDecision(R(good, good), { support: 'high', selfRate: 2 }), null); // 자기평가는 동의 조건
+  assert.equal(CS.fadeDecision(R(good, good), { support: 'high', selfRate: 4 }), 'lower');
+  assert.equal(CS.fadeDecision(R(good, good), { support: 'low' }), null);
+  assert.equal(CS.fadeDecision(R(good), { support: 'high' }), null);
+});
+
+test('index.html 연결: 진단이 자기설명을 받고, 자기평가는 평균에 섞이지 않는다', () => {
+  const evalFn = between('async function evaluateAttempt(', 'function pushUnderstanding(');
+  assert.ok(evalFn.includes('selfExplain'));
+  assert.ok(between('function onTaskEvaluated(', 'function evalFeedbackInstr(').includes('CS.fadeSignal('));
+  assert.ok(between('function pushUnderstanding(', 'function onTaskEvaluated(').includes('CS.fadeDecision('));
+  assert.ok(!/pushUnderstanding\(\(t\.score-1\)\*25/.test(HTML), '이해도 체크 점수를 이해 신호 평균에 넣지 않는다');
+  assert.ok(HTML.includes('session.selfRate = t.score'));
+});
