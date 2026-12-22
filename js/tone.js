@@ -75,6 +75,7 @@
     recallCompare: '가렸던 내용을 다시 보여 줄게요. 내가 떠올린 것과 비교해 봐요.',
     decideAfterCheckpoint: '위의 이해도 체크를 먼저 하면 아래 단추를 누를 수 있어요.',
     savedToGrowth: '저장했어요. 지금 보이는 "나의 성장"에서 이번 공부 전과 혼자 풀 때의 점수를 볼 수 있어요.',
+    fallbackTailAfterAttempt: '아래 "AI가 본 내 답"을 보고 내 답과 비교해 봐요.',
     fallbackTailTask: '그럼 이번 할 일을 먼저 해 볼래요?',
     fallbackTailNoTask: '지금까지 이야기한 걸 내 말로 한번 정리해 볼래요?',
     taskDumpFallback: '그 부분은 먼저 생각을 들려줄래요?',

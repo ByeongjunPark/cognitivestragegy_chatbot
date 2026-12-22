@@ -5446,7 +5446,9 @@ async function ai(instruction, kind, structOffer, opts){
   box.scrollTop=box.scrollHeight;
   // (WP1-3) 위젯이 실제로 붙는 kind만 넘긴다. 위젯이 없는 말이 "아래에서 골라"를 가리키면 finalizeAiText가 중립 문구로 바꾼다.
   const passKind = WIDGET_KINDS.has(kind) ? kind : null;
-  const fallbackTail = session.currentTask ? CS.COPY.fallbackTailTask : CS.COPY.fallbackTailNoTask;
+  // (2026-12 실제 solar-pro4 검증) 학생이 과업을 막 해 낸 뒤의 피드백이 사실 검수에 걸리면 "그럼 이번 할 일을 먼저 해 볼래요?"가 붙어,
+  // 이미 한 과업을 또 하라는 말이 됐다. 시도 뒤 피드백에는 과업을 재촉하는 꼬리말을 붙이지 않는다.
+  const fallbackTail = opts.afterAttempt ? CS.COPY.fallbackTailAfterAttempt : session.currentTask ? CS.COPY.fallbackTailTask : CS.COPY.fallbackTailNoTask;
   try{
     await ensureRag().catch(()=>null); // 교육과정 원문 색인(과목별, 처음 한 번)
     if(session.lowUnderstandFlag){
@@ -6172,7 +6174,7 @@ async function checkWithEvaluation(spec, chatText, extraInstr){
     await ai(`학습자가 방금 한 시도를 스스로 점검하도록, 아직 헷갈리는 부분이나 방금 쓴 방법이 도움이 됐는지 묻는 질문 1개를 던진다.${extraInstr||''}`);
     return ev;
   }
-  await ai(evalFeedbackInstr(spec, ev) + (extraInstr||''), null, null, { maxLen:650, noNewTask:true });
+  await ai(evalFeedbackInstr(spec, ev) + (extraInstr||''), null, null, { maxLen:650, noNewTask:true, afterAttempt:true });
   const t = [...session.turns].reverse().find(x=>x.role==='ai' && !x.structured);
   if(t){ t.evalId = ev.id; t.evalTaskId = spec.id; }
   renderStream();
