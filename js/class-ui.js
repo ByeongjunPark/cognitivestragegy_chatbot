@@ -479,7 +479,7 @@ function maybePushSourceCard(){
   const rs = ragResults(session.ctx.std + ' ' + (session.goal||''), 6).filter(r=>['해설','고려사항','탐구활동','원문'].includes(r.chunk.kind) && (r.chunk.codes||[r.chunk.code]).some(c=>ragCodes().includes(c)));
   // (2026-12 실제 검증) 초4 과학에서 "…이를 구분하여 지도하지 않도록 한다."처럼 교사에게 하는 말(교수·학습 유의 사항)이
   // 학생 공부 자료로 떴다. 학생이 읽을 자료가 아니므로 교사 지시 문장은 고르지 않는다(없으면 카드를 띄우지 않는다).
-  const forTeacher = x => /(지도(한다|하지|하도록|할\s*때|하되)|유의(한다|하여|하도록)|평가(한다|할\s*때|하도록)|(하|않)도록\s*한다|다루도록|안내한다|설정하였다|설정했다|기르기\s*위해)/.test(String(x && x.chunk && x.chunk.text || ''));
+  const forTeacher = x => /(지도(한다|하지|하도록|할\s*때|하되)|유의(한다|하여|하도록)|평가(한다|할\s*때|하도록)|도록\s*(한다|하라|함)|다루도록|안내한다|설정하였다|설정했다|기르기\s*위해)/.test(String(x && x.chunk && x.chunk.text || ''));
   const pick = rs.find(r=>!forTeacher(r)) || ragResults(session.ctx.std, 3).find(r=>!forTeacher(r));
   if(!pick) return;
   session._sourceCard = true;

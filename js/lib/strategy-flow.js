@@ -187,6 +187,18 @@
     monitoring: '스스로 맞는지 확인하거나, 아는 것과 헷갈리는 것을 나누어 짚었다'
   };
   CS.strategyEvidence = id => STRAT_EVIDENCE[id] || '';
+  // 오류 찾기 문항("틀린 부분을 찾아 고치시오")인지. 실제 검증: 중2 과학에서 맞는 설명
+  // ("따뜻한 물은 내려가고 차가운 물은 올라가 같아진다")을 두고 틀린 곳을 찾으라는 문항이 나왔다.
+  CS.isErrorFindItem = q => /(틀린|잘못된|어긋난)\s*(부분|곳|점|단계|말)|오류를?\s*찾|바르게\s*고치/.test(String(q || ''));
+  // 과업의 결과물 모양에 맞는 정리 도구를 고른다. 실제 검증(중2 과학): 과업은 "칸을 이어서 써 봐요"(표)인데
+  // 저절로 펼친 도구는 답 문장이 다 적힌 순서 사슬이라, 학생은 쓰지 않고 순서만 눌렀다.
+  CS.pickStructFor = (structs, spec) => {
+    const list = Array.isArray(structs) ? structs : [];
+    if (!list.length) return null;
+    const t = String((spec && spec.form) || '') + ' ' + String((spec && spec.task) || '');
+    const want = /마인드맵|가지/.test(t) ? 'mindmap' : /표|칸/.test(t) ? 'table' : /비교|나란히/.test(t) ? 'compare' : /순서|단계|흐름|사슬|차례/.test(t) ? 'chain' : null;
+    return (want && list.find(x => x.type === want)) || list[0];
+  };
   // 학생에게 보이는 문장의 목적격 조사: 받침 있으면 을, 없으면 를("을(를)"을 학생 화면에 그대로 쓰지 않게)
   CS.eulReul = w => { const t = String(w || '').trim(); const c = t.charCodeAt(t.length - 1); if (!(c >= 0xAC00 && c <= 0xD7A3)) return '을(를)'; return (c - 0xAC00) % 28 ? '을' : '를'; };
 })(typeof window !== 'undefined' ? window : globalThis);

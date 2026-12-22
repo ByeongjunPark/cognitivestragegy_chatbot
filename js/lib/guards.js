@@ -153,6 +153,15 @@
     if (ss.length > 1) t = ss.filter(x => /[가-힣0-9]/.test(x) || !/[A-Za-z]/.test(x)).join(' ');
     return t.trim();
   }
+  // AI가 학생에게 하는 말에 지시문 용어 "학습자"가 새는 것을 뺀다.
+  // 실제 검증(중2 과학): "나머지는 학습자가 이어서 채워 주세요."
+  function dropLearnerWord(text) {
+    return String(text || '')
+      .replace(/학습자(?:님)?(?:께서|가|는|도)\s*/g, '')
+      .replace(/학습자(?:님)?의\s*/g, '')
+      .replace(/학습자(?:님)?(?:에게|한테)\s*/g, '')
+      .replace(/\s{2,}/g, ' ');
+  }
   function looksBroken(text, opts) {
     const t = String(text || '');
     const reasons = [];
@@ -315,7 +324,7 @@
     splitSentences, isQuestion, countQuestions, keepOneQuestion, capSentences, overCap,
     WIDGET_REF, needsWidget, neutralizeWidgetRef, MATERIAL_REF, missingMaterial, dropMaterialRefs,
     sentenceTone, toneProfile, isMixedTone, toHaeyo, sentenceToHaeyo, dropBanmalPronouns,
-    BROKEN_PATTERNS, looksBroken, englishWords, fixTypos, koClean,
+    BROKEN_PATTERNS, looksBroken, englishWords, fixTypos, koClean, dropLearnerWord,
     BANNED_PROBES, SOFT_PROBE, hasBannedProbe, softenProbes, hasAck,
     classifyOffScript, OFFSCRIPT_POLICY,
     TERM_RULES, termViolations, fixTerms, termRuleText,

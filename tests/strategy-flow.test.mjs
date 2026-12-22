@@ -335,3 +335,37 @@ test('학생 화면 목적격 조사는 받침에 맞춘다', () => {
   assert.equal(CS.eulReul('따져서 살펴보기'), '를');
   assert.equal(CS.eulReul('핵심'), '을');
 });
+
+test('오류 찾기 문항을 알아보고, 출제 뒤 인물의 말에 틀린 곳이 있는지 따진다', () => {
+  assert.equal(CS.isErrorFindItem('민수의 설명에서 틀린 부분을 찾아 바르게 고치고, 그 까닭을 쓰시오.'), true);
+  assert.equal(CS.isErrorFindItem('친구 풀이의 오류를 찾아 쓰시오.'), true);
+  assert.equal(CS.isErrorFindItem('중앙값을 쓰면 좋은 이유를 쓰시오.'), false);
+  assert.ok(HTML.includes('CS.isErrorFindItem(it.q)'));
+  assert.ok(HTML.includes('맞는 말을 틀렸다고 하는 문항은 절대 내지 마라'));
+});
+
+test('공부 자료 카드는 교사용 해설("~할 수 있도록 한다")을 거른다', () => {
+  const src = fs.readFileSync(new URL('../js/class-ui.js', import.meta.url), 'utf8');
+  const line = src.split('\n').find(l => l.includes('const forTeacher ='));
+  const re = new RegExp(line.match(/\/\((.*)\)\/\.test/)[0].slice(1, -6));
+  for (const t of ['열평형에 도달하는 과정을 그래프 등을 활용하여 설명할 수 있도록 한다.', '구분하여 지도하지 않도록 한다.', '태도를 기르기 위해 설정하였다.']) assert.ok(re.test(t), t);
+  assert.equal(re.test('온도가 다른 두 물체가 닿으면 열이 이동해 온도가 같아진다.'), false);
+});
+
+test('AI가 학생에게 하는 말에서 지시문 용어 "학습자"를 뺀다', () => {
+  assert.equal(CS.dropLearnerWord('나머지는 학습자가 이어서 채워 주세요.'), '나머지는 이어서 채워 주세요.');
+  assert.equal(CS.dropLearnerWord('학습자의 답에서 좋은 점은 예를 든 거예요.'), '답에서 좋은 점은 예를 든 거예요.');
+  assert.equal(CS.dropLearnerWord('잘 짚었어요.'), '잘 짚었어요.');
+  assert.ok(HTML.includes('CS.dropLearnerWord(scrubPII(str).out)'));
+});
+
+test('과업의 결과물 모양(표·순서·마인드맵)에 맞는 정리 도구를 저절로 펼친다', () => {
+  const S = [{ type: 'chain', label: '순서' }, { type: 'table', label: '표' }, { type: 'mindmap', label: '마인드맵' }];
+  assert.equal(CS.pickStructFor(S, { form: '표', task: '시간이 지나면서 칸을 채워요' }).type, 'table');
+  assert.equal(CS.pickStructFor(S, { form: '순서도', task: '일어나는 차례대로' }).type, 'chain');
+  assert.equal(CS.pickStructFor(S, { form: '그림', task: '가지를 뻗어 정리' }).type, 'mindmap');
+  assert.equal(CS.pickStructFor(S, { form: '글', task: '정리해요' }).type, 'chain');
+  assert.equal(CS.pickStructFor([], {}), null);
+  assert.ok(HTML.includes('CS.pickStructFor(offerStructs, spec)'));
+  assert.ok(HTML.includes('실제로 빠진 것만 missing'));
+});
