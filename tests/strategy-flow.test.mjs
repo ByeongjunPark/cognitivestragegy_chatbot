@@ -229,3 +229,20 @@ test('index.html 연결: 떠올리기 중 앞 내용 가리기, 도움 줄, 질�
   assert.ok(HTML.includes("showGrowthTab('prepost')"));
   assert.ok(between('async function generateTaskSpec(', 'async function issueTask(').includes("strat.id==='critical' && !learnerClaimSoFar()"));
 });
+
+test('메타인지 점검 절차(원리7·8): 결과를 본 뒤 자신감을 또 묻지 않고, 채점 전 문항별 예측으로 비교한다', () => {
+  const calSrc = between('function computeCalibration(){', 'function calibSentence(');
+  const ctx = { session: { prior: { diagScore: 50, items: [{ conf: 1 }, { conf: 1 }, { conf: 0 }, { conf: 1 }], score: 5 } } };
+  vm.createContext(ctx); vm.runInContext(calSrc + ';this.c=computeCalibration();', ctx);
+  assert.equal(ctx.c.confPct, 75); // 결과를 본 뒤 고른 5점(100%)이 아니라 채점 전 예측(4문항 중 3개 "맞을 것 같아요")
+  const quiz = between('async function submitActivationQuiz(', 'async function gradeMeta(');
+  assert.ok(quiz.includes("preConf ? null : 'prior-pick'") && quiz.includes('enterMetaStage(false)'));
+});
+
+test('방법 추천 근거가 말이 되게: 방법 알기 점수로 표·그림 정리를 권하지 않고, 근거 문장과 평소 공부법을 잇는다', () => {
+  const w = between('function weakStrat(){', 'const USUAL_TO_STRAT');
+  assert.ok(!/scores\.strategy\s*=/.test(w));
+  assert.ok(!/strategy:\s*\{ id:'organization'/.test(between('const WEAK_STRAT_HINT = {', '};')));
+  const pick = between('function strategyPickHTML(picked){', 'function suggestStrategyCheck');
+  assert.ok(pick.includes('점검해 보니 ${esc(weakW.why)}') && pick.includes('평소 내 공부법과 비슷해요'));
+});

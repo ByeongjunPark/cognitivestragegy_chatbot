@@ -248,6 +248,7 @@
   .strat-card:hover{border-color:var(--accent);background:var(--surface-2)}
   .strat-card.is-selected{border-color:var(--accent);background:var(--accent-wash);box-shadow:0 0 0 3px var(--accent-wash)}
   .strat-card .sc-head{font-size:13.5px;font-weight:800;color:var(--ink);display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+  .strat-card .sc-why{font-size:12px;color:var(--ink-2,#555);margin:2px 0 4px}
   .strat-card .sc-badge{font-size:10px;font-weight:800;color:#92620a;background:#fdf3e3;border:1px solid #f3d19b;border-radius:999px;padding:2px 8px;white-space:nowrap}
   .strat-card .sc-desc{font-size:11.5px;color:var(--muted);margin-top:2px}
   .strat-card .sc-when{font-size:11.5px;color:var(--accent-ink);background:var(--accent-wash);border-radius:8px;padding:5px 8px;margin-top:7px;line-height:1.4}
@@ -4297,29 +4298,35 @@ function priorPickHTML(){
 // 방법이 도움될 수 있는지도 짧게 안내한다. 교육적 판단: 원리2(최종판단 보존)와 충돌하지 않게
 // "정답을 대신 정해주는" 게 아니라 "~일 수도 있으니 참고해봐" 수준의 약한 추천으로만 두고,
 // 이미 앱 곳곳에 있는 패턴(예: suggestStrategyCheck의 대안 제안)과 같은 결의 도움말이다.
+// (2026-12) why는 학생이 실제로 한 점검 활동에서 나온 근거로 쓴다(원리8: 방법 선택의 근거 정보). '방법 알기' 축은 방법 추천에 쓰지 않는다(weakStrat 참고).
 const WEAK_STRAT_HINT = {
-  activate:  { id:'rehearsal',   why:'배운 내용이 아직 잘 떠오르지 않을 수 있어요' },
-  understand:{ id:'monitoring',  why:'아직 헷갈리는 부분이 있을 수 있어요' },
-  strategy:  { id:'organization',why:'어떤 순서로 풀지 정리해보면 좋을 수 있어요' },
-  connect:   { id:'elaboration', why:'다른 것과 연결 짓는 연습이 도움될 수 있어요' }
+  activate:  { id:'rehearsal',   why:'아는 것 확인에서 아직 잘 떠오르지 않은 문제가 있었어요.' },
+  understand:{ id:'monitoring',  why:'아는 것 확인 때 "맞을 것 같다"는 내 느낌과 실제 결과가 다른 문제가 있었어요.' },
+  connect:   { id:'elaboration', why:'오늘 배울 것과 이어지는 것을 찾기가 아직 어려웠어요.' }
 };
 // 요청사항(12번째 피드백) 5: "이해도·메타인지 정도 정보가 와닿지 않는다" — 점수를 말로만
 // 뭉뚱그린 표 대신, 실제 0~100 점수를 눈에 보이는 막대(.msc-row/.bar, 다른 곳과 같은 시각
 // 언어)로 보여주고, 맨 위에 지금 상태를 있는 그대로 풀어 쓴 한 문장을 먼저 둔다.
-function weakStratId(){
+// (2026-12 절차 논리 점검) '방법 알기'(상황에 맞는 방법 고르기, 원리7 전략 지식)가 낮다고 '표·그림으로 정리하기'를 권하던 것은
+// 말이 안 됐다 — 그 점수는 "어떤 상황에 어떤 방법이 맞는지 아는가"이지 정리가 필요하다는 신호가 아니다. 그래서 이 축은 방법 추천에서 빼고,
+// 대신 점검 결과 카드의 '왜 그 방법이 알맞을까요?' 풀이와 '오늘 내용에 잘 맞아요' 표시가 그 역할을 한다(원리8).
+function weakStratId(){ const w = weakStrat(); return w ? w.id : null; }
+function weakStrat(){
   const scores = {};
   if(session.prior.diagScore!=null) scores.activate = session.prior.diagScore;
   if(session.meta.scoreDetail){
     scores.understand = session.meta.scoreDetail.understand;
-    scores.strategy = session.meta.scoreDetail.strategy;
     scores.connect = session.meta.scoreDetail.connect;
   }
   const entries = Object.entries(scores);
   if(!entries.length) return null;
   entries.sort((a,b)=>a[1]-b[1]);
   const [weakKey, weakVal] = entries[0];
-  return weakVal < 70 ? WEAK_STRAT_HINT[weakKey].id : null;
+  return weakVal < 70 && WEAK_STRAT_HINT[weakKey] ? WEAK_STRAT_HINT[weakKey] : null;
 }
+// 평소 공부법(스스로 점검 첫 줄)과 가까운 방법 — 앞에서 한 답을 방법 고르기에서 다시 쓴다(원리7 → 원리8). 분명히 같은 것만 잇는다.
+const USUAL_TO_STRAT = { '외울 때까지 반복해요':'rehearsal', '문제를 많이 풀어요':'rehearsal', '중요한 걸 정리해요':'organization' };
+function usualStratId(){ const u = String((session.meta && session.meta.usualMethod) || ''); const k = Object.keys(USUAL_TO_STRAT).find(x=>u.includes(x)); return k ? USUAL_TO_STRAT[k] : null; }
 function levelSummaryHTML(){
   // (WP1-2·1-6) 두 척도를 이름·모양으로 나눈다: "사전 확인 문제"(문항 채점, 0~100점 — 혼자 풀기와 비교하는 기준이라 숫자를 보인다)
   // vs "스스로 점검"(말한 내용의 하위 지표 — 학생에게는 3단계 막대). 판정 문장 대신 무엇을 했는지 근거만 쓴다.
@@ -4350,7 +4357,7 @@ function levelSummaryHTML(){
 // 맞는 방법에는 "⭐ 지금 나한테 잘 맞을 수 있어요" 배지를 붙인다(그래도 최종 선택은 학습자).
 function strategyPickHTML(picked){
   picked = picked || [];
-  const weak = weakStratId();
+  const weakW = weakStrat(), weak = weakW ? weakW.id : null, usual = usualStratId();
   // (개선) 원리8 본문의 "과업의 특성": 내 점수(⭐)뿐 아니라 오늘 내용의 성격에 잘 맞는 방법(📘)도 표시한다.
   const k = kTypeOf();
   // (개선) 방법 고르기 단순화 — 원리8-2(다섯 방법 제시·선택)·8-3(특징과 맞는 학습자)은 카드마다 한 줄씩 남기고,
@@ -4369,7 +4376,7 @@ function strategyPickHTML(picked){
       const on = picked.includes(s.id);
       return `<button type="button" class="strat-card ${on?'is-selected':''}" data-strat="${s.id}" aria-pressed="${on}">
         <div class="sc-top"><span class="sc-check">${on?'✓':''}</span><span class="sc-name">${s.emoji} ${esc(s.label)}</span></div>
-        ${(fitOf(s.id)===2 || s.id===weak) ? `<div class="sc-badges">${fitOf(s.id)===2?'<span class="sc-badge fit">오늘 내용에 잘 맞아요</span>':''}${s.id===weak?'<span class="sc-badge">지금 나한테 도움될 수 있어요</span>':''}</div>` : ''}
+        ${(fitOf(s.id)===2 || s.id===weak || s.id===usual) ? `<div class="sc-badges">${fitOf(s.id)===2?'<span class="sc-badge fit">오늘 내용에 잘 맞아요</span>':''}${s.id===weak?`<span class="sc-badge" title="${esc(weakW.why)}">지금 나한테 도움될 수 있어요</span>`:''}${s.id===usual?'<span class="sc-badge usual">평소 내 공부법과 비슷해요</span>':''}</div>${s.id===weak?`<div class="sc-why">점검해 보니 ${esc(weakW.why)}</div>`:''}` : ''}
         <div class="sc-desc">${esc(s.desc)}</div>
         <div class="sc-when">이럴 때 좋아요 · ${esc(s.recommendWhen)}</div>
         ${on ? `<ul class="sc-tips">${s.tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>` : ''}
@@ -5142,6 +5149,20 @@ async function gradeActivationQuiz(){
 function activationQuizValid(){
   return session.prior.items.length>0 && session.prior.items.every(it=>(it.a||'').trim().length>=1 && it.conf!=null);
 }
+// 원리7 나 단계(스스로 점검) 진입: 스캐폴딩 질문 전에 "평소 어떻게 공부하는지" 한 줄을 먼저 받는다
+// (session.meta.step=0이 "아직 이 질문에 답 안 함"을 뜻함). afterPick: 1~5 자신감을 막 고른 경우(옛 흐름)
+function enterMetaStage(afterPick){
+  session.prepStep='meta'; session.meta.step=0; renderStream(); paintPhase();
+  if(cfg().metaOneScreen){
+    // (WP2-1 한 차시) 네 번 주고받던 스스로 점검을 한 화면 카드로 — 칩 고르기 + 선택 한 줄
+    pushAi((afterPick ? '알려 줘서 고마워요. ' : '') + '이제 스스로 점검을 한 화면에서 해 봐요. 줄마다 하나씩 골라 주세요.', null);
+    pushMetaForm();
+  } else if(afterPick){
+    ai(`학습자가 자신감 점수를 골랐다. "알려 줘서 고마워요" 정도로 한 문장만 말하라. 질문하지 말고, 설명·힌트·풀이도 하지 마라.`, null, null, { maxLen:120, noNewTask:true, suffix:CS.COPY.metaStartSuffix });
+  } else {
+    pushAi(CS.COPY.metaStartSuffix, null);
+  }
+}
 async function submitActivationQuiz(turnId){
   if(busy) return;
   const t = session.turns.find(x=>x.id===turnId); if(!t) return;
@@ -5155,7 +5176,9 @@ async function submitActivationQuiz(turnId){
   busy = true; syncComposeLock(); showPending();
   try{ await gradeActivationQuiz(); } finally { $('#pending')?.remove(); busy = false; syncComposeLock(); }
   renderStream();
-  session.prepStep='priorscore'; session.pendingActivation = false; paintPhase();
+  // (2026-12 절차 논리 점검) 문항마다 채점 전 자신감을 이미 골랐으므로, 결과를 본 뒤 1~5 자신감을 또 묻지 않는다(중복·사후 판단).
+  const preConf = (session.prior.items||[]).length && session.prior.items.every(it=>it.conf!=null);
+  session.prepStep = preConf ? 'activated' : 'priorscore'; session.pendingActivation = false; paintPhase();
   // (10-05) "점수가 맞다 틀리다는 네가 정하지 마" 같은 금지 지시를 모델이 그대로 학생에게 말하거나("점수를 내가 맞다고 정하지는 않을게"),
   // 영어 낱말("cards")을 섞는 일이 있었다. 할 말을 긍정형으로 정해 주고, 지시 내용을 말하지 말라고 못박는다.
   // (실제 모델 검증 10-05) 답을 비우거나 "몰라"만 쓴 학생에게도 "1번에서 잘 떠올렸어"처럼 쓰지 않은 내용을 칭찬했다(20번 중 다수).
@@ -5163,7 +5186,8 @@ async function submitActivationQuiz(turnId){
   // 문항별 점수를 함께 준다: 모델이 정답 키를 몰라 틀린 선택지를 "잘 골랐어"라고 칭찬하는 일이 있었다(실제 모델 16번 중 다수).
   const scoreLine = (session.prior.items||[]).map((it,i)=>`${i+1}번 ${it.score==null?'채점 안 됨':it.score+'점'}`).join(', ');
   const goodOnes = (session.prior.items||[]).map((it,i)=>it.score>=50?i+1:null).filter(Boolean);
-  await ai(`방금 학습자가 "아는 것 확인" 문제를 다 풀었고 결과가 바로 위에 보인다(문항별 점수: ${scoreLine}). 1~2문장만 말하라. ${goodOnes.length ? `${goodOnes.join('·')}번 가운데 한 문항에서 학습자가 실제로 쓴 답의 잘한 점 하나를 구체적으로 짚고,` : '모든 문항이 0점이니 내용을 칭찬하지 말고, 끝까지 풀어 준 것만 따뜻하게 인정하고,'} 화면을 가리키는 말("위에서 살펴보세요", "정답 표")은 하지 마라 — 정답은 아직 화면에 없고 혼자 풀어보기 뒤에 공개된다. 문항별 정답 여부나 풀이는 설명하지 않는다. 질문하지 말고, 영어 낱말을 섞지 마라.`, 'prior-pick', null, { maxLen:220, noNewTask:true, suffix:CS.COPY.priorPickSuffix });
+  await ai(`방금 학습자가 "아는 것 확인" 문제를 다 풀었고 결과가 바로 위에 보인다(문항별 점수: ${scoreLine}). 1~2문장만 말하라. ${goodOnes.length ? `${goodOnes.join('·')}번 가운데 한 문항에서 학습자가 실제로 쓴 답의 잘한 점 하나를 구체적으로 짚고,` : '모든 문항이 0점이니 내용을 칭찬하지 말고, 끝까지 풀어 준 것만 따뜻하게 인정하고,'} 화면을 가리키는 말("위에서 살펴보세요", "정답 표")은 하지 마라 — 정답은 아직 화면에 없고 혼자 풀어보기 뒤에 공개된다. 문항별 정답 여부나 풀이는 설명하지 않는다. 질문하지 말고, 영어 낱말을 섞지 마라.`, preConf ? null : 'prior-pick', null, preConf ? { maxLen:220, noNewTask:true, noQuestion:true } : { maxLen:220, noNewTask:true, suffix:CS.COPY.priorPickSuffix });
+  if(preConf){ session.prior.calib = computeCalibration(); enterMetaStage(false); }
 }
 /* ===== 원리7 타당도: 메타인지 서술(이해/전략/연결)을 루브릭으로 채점해 "안다고 말한 것"과
    "타당하게 아는 것"을 구분한다. 관련 연구의 자기보고식 총점(MAI류)과 달리, 이번 학습 내용에
@@ -5255,10 +5279,15 @@ async function gradeMetaV3(){
   session.meta.calib = computeCalibration();
 }
 // 보정도: 사전 자신감(1~5 → 0~100)과 실제 사전 확인 점수의 차이. +면 과대평가, -면 과소평가.
+// (2026-12 절차 논리 점검, 원리7) 예전엔 '아는 것 확인' 점수를 화면에 보여 준 뒤에 1~5 자신감을 골라 그 둘을 비교했다.
+// 결과를 본 뒤 고른 자신감은 예측이 아니어서 비교가 말이 안 됐다. 이제 채점 전에 문항마다 고른 "맞을 것 같아요?"로 계산한다.
 function computeCalibration(){
-  const conf = session.prior.score, diag = session.prior.diagScore;
-  if(!conf || diag==null) return null;
-  const confPct = Math.round((conf-1)/4*100);
+  const diag = session.prior.diagScore;
+  const items = (session.prior.items||[]).filter(it=>it.conf!=null);
+  if(diag==null) return null;
+  let confPct;
+  if(items.length) confPct = Math.round(items.filter(it=>+it.conf===1).length / items.length * 100);
+  else { const conf = session.prior.score; if(!conf) return null; confPct = Math.round((conf-1)/4*100); }
   const gap = confPct - diag;
   return { confPct, diag, gap, accuracy: Math.max(0, 100 - Math.abs(gap)) };
 }
@@ -6814,18 +6843,8 @@ function init(){
     if(pr){
       session.prior.score = +pr.dataset.n;
       session.prior.calib = computeCalibration(); // (개선) 자신감 vs 실제 확인 점수 보정도
-      if(session.prepStep==='priorscore'){
-        // 요청사항 7 — 나 단계(원리7) 진입: 스캐폴딩 질문 전에 "평소 어떻게 공부하는지" 한 줄을
-        // 먼저 받는다(session.meta.step=0이 "아직 이 질문에 답 안 함"을 뜻함). 답하면 그다음
-        // sendChat의 'meta' 처리에서 usualMethod로 저장하고 이해 스캐폴딩(step=1)으로 이어간다.
-        session.prepStep='meta'; session.meta.step=0; renderStream(); paintPhase();
-        if(cfg().metaOneScreen){
-          // (WP2-1 한 차시) 네 번 주고받던 스스로 점검을 한 화면 카드로 — 칩 고르기 + 선택 한 줄
-          pushAi('알려 줘서 고마워요. 이제 스스로 점검을 한 화면에서 해 봐요. 줄마다 하나씩 골라 주세요.', null);
-          pushMetaForm();
-        } else
-        ai(`학습자가 자신감 점수를 골랐다. "알려 줘서 고마워요" 정도로 한 문장만 말하라. 질문하지 말고, 설명·힌트·풀이도 하지 마라.`, null, null, { maxLen:120, noNewTask:true, suffix:CS.COPY.metaStartSuffix });
-      } else renderStream();
+      if(session.prepStep==='priorscore') enterMetaStage(true);
+      else renderStream();
       return;
     }
     const stc = e.target.closest('[data-pick="strategy"] .strat-card');
