@@ -2231,6 +2231,7 @@ ${lastEval ? `직전 시도 진단: 빠진 점=${(lastEval.missing||[]).join(', 
       if(j2 && j2.task && Array.isArray(j2.criteria) && j2.criteria.length && !CS.refersMissingText(String(j2.task))) j = j2; }catch(e){}
   }
   if(!j || !j.task || !Array.isArray(j.criteria) || !j.criteria.length) throw new Error('spec shape');
+  j = CS.ensureStrategyCriterion(j, strat.id);
   return { id:uid(), stratId:strat.id, task:CS.softenSentenceDemand(String(j.task)), target:String(j.target||''), form:String(j.form||''),
     criteria:j.criteria.slice(0,4).map(String), commonErrors:(j.commonErrors||[]).slice(0,3).map(String), evals:[], at:new Date().toISOString(),
     frame: /___/.test(String(j.frame||'')) ? CS.koClean(String(j.frame).slice(0,80), { allowEnglish: session.ctx.subject==='영어' }) : '',
@@ -4991,7 +4992,7 @@ ${session.prevLink && session.prevLink.code===session.ctx.code && session.prevLi
   };
   const subjKey = Object.keys(SUBJ_GUIDE).find(k => String(session.ctx.subject||'').includes(k));
   const subjGuide = subjKey ? '\n' + SUBJ_GUIDE[subjKey] : '';
-  const noLeak = `${subjGuide ? subjGuide.trim() + '\n' : ''}문항끼리 정답 단서가 새지 않게 하라: 한 문항의 정답(선다형 정답 선택지 문구, 서술형 만점 기준의 핵심어)이 다른 문항의 문제 문장이나 선택지에 나오면 안 된다.`;
+  const noLeak = `${subjGuide ? subjGuide.trim() + '\n' : ''}'교육과정'·'성취기준'·'학습 목표'라는 말을 문항에 쓰지 말고, 문서가 아니라 내용 자체를 물어라. 문항끼리 정답 단서가 새지 않게 하라: 한 문항의 정답(선다형 정답 선택지 문구, 서술형 만점 기준의 핵심어)이 다른 문항의 문제 문장이나 선택지에 나오면 안 된다.`;
   let user;
   if(mode==='post'){
     const prev = (session.prior.items||[]).map((it,k)=>`${k+1}. [${it.tag}] ${it.q}`).join('\n');
@@ -5038,6 +5039,8 @@ ${shape}`;
       items.forEach(it=>{ const bad = it.type==='mcq' ? !(it.options||[]).every(en) : !(it.rubric && en(it.rubric.full));
         if(bad) leaks.push({ from:0, to:0, kind:'form', token:`영어 과목인데 영어 표현을 묻지 않는 문항("${trim(it.q,30)}") — 선택지·정답(만점 기준)이 영어 표현이 되게` }); });
     }
+    // (실제 검증) 배울 내용이 아니라 교육과정·성취기준 문서를 묻는 문항(화면의 오늘 목표를 보면 답이 보임) → 다시 만든다
+    items.forEach((it,k)=>{ if(CS.asksAboutCurriculumDoc(it.q)) leaks.push({ from:k, to:k, kind:'form', token:`${k+1}번이 교육과정·성취기준 문서를 묻는 문항("${trim(it.q,30)}") — 문서가 아니라 내용 자체(개념·사례)를 물을 것` }); });
     // (실제 검증) 오류 찾기 문항에 정작 틀린 곳이 없었다(맞는 설명을 두고 "틀린 부분을 고치시오") → 한 번 따져 보고, 없으면 다시 만든다(원리5 과업 타당성)
     for(const [k, it] of items.entries()){
       if(it.type!=='text' || !CS.isErrorFindItem(it.q)) continue;

@@ -224,7 +224,7 @@ function paintTodo(){
   const band = uiBandNow();
   const step = stepKeyNow(); const c = cfg();
   const st = CS.STEPS.find(s=>s.k===step);
-  const est = st && st.budget ? `약 ${c.budgetMin[st.budget]}분` : '';
+  const est = st && st.budget ? `약 ${Math.round(c.budgetMin[st.budget] * (session && session.classDurationMin ? session.classDurationMin / Object.values(c.budgetMin).reduce((a,b)=>a+b,0) : 1))}분` : '';
   const req = TODO_REQUIRED[key];
   box.hidden = false;
   // 탐구 중에 AI가 과업을 냈다면, 학생이 지금 무엇을 해야 하는지 그 과업을 그대로 한 줄로 보여 준다
@@ -238,9 +238,13 @@ function progressLine(){
   const step = stepKeyNow(); if(!step) return '';
   const steps = CS.STEPS, i = steps.findIndex(s=>s.k===step); if(i<0) return '';
   const times = session && session.phaseTimes ? CS.phaseMs(session.phaseTimes, Date.now()) : {};
-  const rem = CS.remainingMinutes(currentMode(), step, times[step] || 0);
   const c = cfg();
-  const total = steps.reduce((a,s)=>a + (s.budget ? c.budgetMin[s.budget] : 0), 0) || 1;
+  const base = steps.reduce((a,s)=>a + (s.budget ? c.budgetMin[s.budget] : 0), 0) || 1;
+  // 실제 검증(중·고): 맨 위 시계는 학교급 수업 시간(45·50분)으로 "49:54 남음"인데 단계 시계는 40분 예산으로 "약 35분"이라 서로 달랐다.
+  // 단계 예산을 그 학교급 수업 시간에 맞게 늘려 같은 시간을 말하게 한다.
+  const scale = session && session.classDurationMin ? session.classDurationMin / base : 1;
+  const rem = Math.max(1, Math.round(CS.remainingMinutes(currentMode(), step, (times[step] || 0) / scale) * scale));
+  const total = base * scale;
   const used = Math.max(0, Math.min(100, Math.round((1 - rem/total) * 100)));
   const desc = step==='explore' && typeof cycleNowText==='function' ? cycleNowText().replace(/^지금:\s*/, '') : STEP_DESC[step];
   const groups = STEP_GROUPS.map(g=>`<div class="pbx-grp" style="flex:${g.keys.length}"><span class="pbx-gl">${esc(g.t)}</span><div class="pbx-segs">${g.keys.map(k=>{

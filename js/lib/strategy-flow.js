@@ -199,6 +199,25 @@
     const want = /마인드맵|가지/.test(t) ? 'mindmap' : /표|칸/.test(t) ? 'table' : /비교|나란히/.test(t) ? 'compare' : /순서|단계|흐름|사슬|차례/.test(t) ? 'chain' : null;
     return (want && list.find(x => x.type === want)) || list[0];
   };
+  // 문항이 배울 내용이 아니라 교육과정 문서 자체를 묻는지. 실제 검증(고1 통합사회):
+  // "2022 개정 교육과정에서 '…○○ 기준'을 비교하는 성취기준의 ○○에 들어갈 말은?"
+  CS.asksAboutCurriculumDoc = q => /(교육과정|성취\s*기준|학습\s*목표|오늘\s*목표)/.test(String(q || ''));
+  // 고른 방법이 과업에 드러나도록, 방법마다 꼭 있어야 할 성공 기준 하나를 채운다(원리8).
+  // 실제 검증(고1 통합사회, 내가 아는지 확인하기): 과업이 "B 지역의 기준을 한 문장으로 설명"뿐이라
+  // 아는 것과 헷갈리는 것을 가려 보는 '확인하기' 행동이 과업에 없었다.
+  const STRAT_MUST = {
+    monitoring: { re: /헷갈|확실|모르는|자신\s*있/, add: '확실한 부분과 헷갈리는 부분을 나누어 표시했다', task: ' 쓴 뒤 확실한 부분과 헷갈리는 부분을 나누어 표시해 봐요.' },
+    elaboration: { re: /예|경험|생활|비유/, add: '내 경험이나 생활 속 예를 하나 들었다', task: '' },
+    critical: { re: /근거|따져|반례|다른\s*(관점|생각)|맞는지/, add: '따져 볼 점(근거·예외·다른 생각)을 하나 찾았다', task: '' }
+  };
+  CS.ensureStrategyCriterion = (spec, stratId) => {
+    const m = STRAT_MUST[stratId]; if (!m || !spec) return spec;
+    const crit = (spec.criteria || []).map(String);
+    if (crit.some(c => m.re.test(c))) return spec;
+    const out = Object.assign({}, spec, { criteria: crit.slice(0, 3).concat([m.add]) });
+    if (m.task && !m.re.test(String(spec.task || ''))) out.task = String(spec.task || '').trim() + m.task;
+    return out;
+  };
   // 학생에게 보이는 문장의 목적격 조사: 받침 있으면 을, 없으면 를("을(를)"을 학생 화면에 그대로 쓰지 않게)
   CS.eulReul = w => { const t = String(w || '').trim(); const c = t.charCodeAt(t.length - 1); if (!(c >= 0xAC00 && c <= 0xD7A3)) return '을(를)'; return (c - 0xAC00) % 28 ? '을' : '를'; };
 })(typeof window !== 'undefined' ? window : globalThis);

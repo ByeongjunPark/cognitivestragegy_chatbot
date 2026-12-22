@@ -369,3 +369,28 @@ test('과업의 결과물 모양(표·순서·마인드맵)에 맞는 정리 도
   assert.ok(HTML.includes('CS.pickStructFor(offerStructs, spec)'));
   assert.ok(HTML.includes('실제로 빠진 것만 missing'));
 });
+
+test('단계 시계는 학교급 수업 시간(45·50분)에 맞춰 맨 위 시계와 같은 시간을 말한다', () => {
+  const src = fs.readFileSync(new URL('../js/class-ui.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('session.classDurationMin / base'));
+  // 고등(50분) 시작 직후: 40분 예산 그대로면 40분, 늘리면 50분
+  const rem40 = CS.remainingMinutes('class40', 'start', 0);
+  assert.equal(rem40, 40);
+  assert.equal(Math.round(CS.remainingMinutes('class40', 'start', 0) * (50 / 40)), 50);
+});
+
+test('교육과정·성취기준 문서를 묻는 문항을 잡는다', () => {
+  assert.equal(CS.asksAboutCurriculumDoc("2022 개정 교육과정에서 '○○ 기준'을 비교하는 성취기준의 ○○에 들어갈 말은?"), true);
+  assert.equal(CS.asksAboutCurriculumDoc('시대에 따라 행복의 기준이 달라진 사례로 알맞은 것은?'), false);
+  assert.ok(HTML.includes('CS.asksAboutCurriculumDoc(it.q)'));
+});
+
+test('고른 방법이 과업 성공 기준에 드러나도록 빠진 기준을 채운다(원리8)', () => {
+  const s = CS.ensureStrategyCriterion({ task: 'B 지역의 행복 기준을 내 말로 설명해 봐요.', criteria: ['B 지역 기준이 드러남', '자기 말로 씀'] }, 'monitoring');
+  assert.ok(s.criteria.some(c => /헷갈리는 부분/.test(c)));
+  assert.match(s.task, /헷갈리는 부분을 나누어 표시/);
+  const k = CS.ensureStrategyCriterion({ task: 't', criteria: ['헷갈리는 곳을 표시했다'] }, 'monitoring');
+  assert.equal(k.criteria.length, 1);
+  assert.equal(CS.ensureStrategyCriterion({ task: 't', criteria: ['a'] }, 'rehearsal').criteria.length, 1);
+  assert.ok(HTML.includes('CS.ensureStrategyCriterion(j, strat.id)'));
+});
