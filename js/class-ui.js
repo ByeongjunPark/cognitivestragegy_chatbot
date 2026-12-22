@@ -462,7 +462,10 @@ function scopeNudge(text){
 function maybePushSourceCard(){
   if(!session || session._sourceCard || !['사회','국어','과학'].includes(session.ctx.subject)) return;
   const rs = ragResults(session.ctx.std + ' ' + (session.goal||''), 6).filter(r=>['해설','고려사항','탐구활동','원문'].includes(r.chunk.kind) && (r.chunk.codes||[r.chunk.code]).some(c=>ragCodes().includes(c)));
-  const pick = rs[0] || ragResults(session.ctx.std, 1)[0];
+  // (2026-12 실제 검증) 초4 과학에서 "…이를 구분하여 지도하지 않도록 한다."처럼 교사에게 하는 말(교수·학습 유의 사항)이
+  // 학생 공부 자료로 떴다. 학생이 읽을 자료가 아니므로 교사 지시 문장은 고르지 않는다(없으면 카드를 띄우지 않는다).
+  const forTeacher = x => /(지도(한다|하지|하도록|할\s*때|하되)|유의(한다|하여|하도록)|평가(한다|할\s*때|하도록)|(하|않)도록\s*한다|다루도록|안내한다)/.test(String(x && x.chunk && x.chunk.text || ''));
+  const pick = rs.find(r=>!forTeacher(r)) || ragResults(session.ctx.std, 3).find(r=>!forTeacher(r));
   if(!pick) return;
   session._sourceCard = true;
   const txt = pick.chunk.text.length > 150 ? pick.chunk.text.slice(0,148).replace(/\s\S*$/,'') + '…' : pick.chunk.text;
@@ -541,7 +544,7 @@ function paintGoalHelpers(){
   const box = $('#st-goal-help'); if(!box) return;
   const w = lastWonder();
   const subjSel = $('#st-subject') && $('#st-subject').value; const pl = prevLinkNow(subjSel ? (SUBJECT_ALIAS[subjSel]||subjSel) : null);
-  const again = pl && pl.hard ? `지난번에 헷갈린 "${trim(pl.hard, 30)}" 부분을 다시 공부하고 싶어요` : '';
+  const again = pl && pl.hard && pl.sameSubject ? `지난번에 헷갈린 "${trim(pl.hard, 30)}" 부분을 다시 공부하고 싶어요` : '';
   const ex = goalExampleItems();
   const ta = $('#st-topic'); if(ta) ta.placeholder = CS.goalPlaceholder(ex);
   box.innerHTML = (again ? `<button type="button" class="chip goal-ex" data-v="${esc(again)}">🔗 지난번 이어서: ${esc(trim(pl.hard,30))}</button>` : '') +
@@ -711,7 +714,7 @@ function pushPrevLinkCard(){
   if(!session || session._prevLinked) return;
   const acc = account(); if(!acc) return;
   const pl = CS.prevLink((acc.sessions||[]).filter(x=>x.id!==session.id), session.ctx.subject);
-  if(!pl || !(pl.promise || pl.hard || pl.journal)) return;
+  if(!pl || !(pl.promise || (pl.sameSubject && (pl.hard || pl.journal)))) return;
   session._prevLinked = true; session.prevLink = pl;
   session.turns.push({ id:uid(), role:'note', kind:'prev-link', pl });
   renderStream();
@@ -720,8 +723,10 @@ function prevLinkCardHTML(t){
   const pl = t.pl || {};
   const rows = [
     pl.promise ? `<div class="pl-row"><span>📝 지난번 내 다짐</span><b>“${esc(trim(pl.promise, 80))}”</b></div>` : '',
-    pl.hard ? `<div class="pl-row"><span>🧩 지난번에 어려웠던 점</span><b>${esc(trim(pl.hard, 60))}</b></div>` : '',
-    pl.pre!=null && pl.post!=null ? `<div class="pl-row"><span>📈 지난번 점수</span><b>공부 전 ${pl.pre}점 → 혼자 풀기 ${pl.post}점</b></div>` : ''
+    // (2026-12 실제 화면 점검) 초4 과학 공부에 고1 사회의 '어려웠던 점·점수'가 떴다. 과목이 다르면 내용과 점수는 이어지지 않으니
+    // 공부 습관에 관한 다짐만 보여 준다(원리3: 기록을 다음 공부에 쓰되 맥락이 맞게).
+    pl.hard && pl.sameSubject ? `<div class="pl-row"><span>🧩 지난번에 어려웠던 점</span><b>${esc(trim(pl.hard, 60))}</b></div>` : '',
+    pl.pre!=null && pl.post!=null && pl.sameSubject ? `<div class="pl-row"><span>📈 지난번 점수</span><b>공부 전 ${pl.pre}점 → 혼자 풀기 ${pl.post}점</b></div>` : ''
   ].join('');
   return `<div class="meta-score-card prev-link"><div class="msc-title">🔗 지난 공부에서 이어 가요 <span class="hint" style="font-weight:500">${esc(pl.date||'')} · ${esc(pl.subject||'')}</span></div>${rows}
     <p class="msc-note" style="margin-top:6px">오늘은 지난번 다짐을 한 번 지켜 봐요.</p></div>`;

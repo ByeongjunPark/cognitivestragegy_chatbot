@@ -4163,7 +4163,7 @@ function renderStream(){
             <div class="body stack">
               ${items.map((it,i)=>aqFieldHTML(it,i)).join('')}
             </div>
-            <div style="text-align:right;padding:0 16px 16px"><button type="button" class="btn btn-sm btn-primary aq-submit" data-id="${t.id}" ${activationQuizValid()?'':'disabled'}>다 적었어요</button>${activationQuizValid()?'':`<div class="gate-hint aq-gate">아직 안 한 문항: ${items.map((it,i)=>(it.a||'').trim()?null:(i+1)+'번').filter(Boolean).join(', ')} — 모르면 "모르겠어요"라고 써도 돼요</div>`}</div>
+            <div style="text-align:right;padding:0 16px 16px"><button type="button" class="btn btn-sm btn-primary aq-submit" data-id="${t.id}" ${activationQuizValid()?'':'disabled'}>다 적었어요</button>${activationQuizValid()?'':`<div class="gate-hint aq-gate">${esc(CS.quizGateHint(items))}</div>`}</div>
           </div></div>`);
         }
         return;
@@ -5077,7 +5077,11 @@ async function gradeDiagItems(items, extraTextFor){
     try{ j = parseJSON(await callLLM(gradeMsgs, { temperature:0 })); }catch(e){ j = null; }
   }
   if(!j || !Array.isArray(j.items) || j.items.length!==textItems.length) throw new Error('grade shape');
-  textItems.forEach(({it},n)=>{ const r=j.items[n]||{}; const lv = Math.max(0,Math.min(2,Math.round(+r.level))); it.score = Number.isFinite(lv) ? lv*50 : null; it.correct = it.score!=null ? it.score===100 : null; it.note = String(r.note||''); });
+  textItems.forEach(({it},n)=>{ const r=j.items[n]||{}; let lv = Math.max(0,Math.min(2,Math.round(+r.level)));
+    // (2026-12 실제 solar-pro4 검증) 루브릭에 "'모르겠다'만 있으면 0"이라고 적었는데도 "모르겠어요"를 50점(부분)으로 매긴 일이 있었다.
+    // 사전 점수는 원리13(AI 없이 혼자 풀기) 비교의 기준선이고 원리7 이해 점검(느낌↔결과)의 바탕이라, 모르겠다는 답은 코드로 0점에 묶는다.
+    if(CS.isDontKnow(it.a)){ lv = 0; r.note = '모르겠다고 적었어요.'; }
+    it.score = Number.isFinite(lv) ? lv*50 : null; it.correct = it.score!=null ? it.score===100 : null; it.note = String(r.note||''); });
   hidePreKeys(items);
   return true;
 }
@@ -6048,7 +6052,25 @@ async function startStrategy(strat, lead){
   const after = lead || `학습자가 "${strat.label}" 방법과 그 까닭을 이미 말했다. 화면에 방법 안내 카드가 떠 있으니 방법을 다시 설명하지 말고, 고른 방법이나 까닭을 다시 묻지 마라. 첫 문장부터 이 방법으로 할 과업을 낸다.`;
   if(needStudy){
     session.studied = true;
-    await ai(`(새 문제·과업은 내지 마라) 오늘 성취기준의 핵심 개념 하나를 학습자 눈높이의 쉬운 말로 짧게 설명하고, 생활 속 예를 "예를 들어"로 하나 들어라. 이것이 학습자가 곧 공부 방법("${strat.label}")에 쓸 내용이다. 질문하지 마라.`, null, null, { noNewTask:true, noQuestion:true, needExample:true });
+    const studyInstr = `(새 문제·과업은 내지 마라) 오늘 성취기준의 핵심 개념 하나를 학습자 눈높이의 쉬운 말로 짧게 설명하고, 생활 속 예를 "예를 들어"로 하나 들어라. 이것이 학습자가 곧 공부 방법("${strat.label}")에 쓸 내용이다. 방금 학습자가 고른 방법·까닭에는 반응하지 말고(고맙다·좋다는 말도 쓰지 마라), 첫 문장부터 개념 설명을 시작하라. 질문하지 마라.`;
+    const lastAiTurn = () => [...session.turns].reverse().find(x=>x.role==='ai');
+    const before = lastAiTurn();
+    await ai(studyInstr, null, null, { noNewTask:true, noQuestion:true, needExample:true });
+    // (2026-12 실제 solar-pro4 검증) 설명 없이 감사·예고 말만 나오면 그 말을 지우고 한 번 더 만든다.
+    { const got = lastAiTurn();
+      if(got && got!==before && !CS.studyLooksOk(got.text)){
+        session.turns.splice(session.turns.indexOf(got), 1); renderStream();
+        await ai(studyInstr + ' (경고: 방금 답은 개념 설명 없이 인사·예고만 했다. 이번에는 개념 설명 두 문장과 "예를 들어"로 시작하는 예시 한 문장을 꼭 써라.)', null, null, { noNewTask:true, noQuestion:true, needExample:true });
+      } }
+    const studyOk = (()=>{ const g = lastAiTurn(); return !!(g && g!==before && CS.studyLooksOk(g.text)); })();
+    if(!studyOk){
+      // 그래도 설명이 없으면 '가리고 떠올리기'를 띄우지 않는다(떠올릴 내용이 없음). 학습자가 방금 쓴 사전 확인 답을 떠올리게 하는 과업으로 간다.
+      flag('study-empty', (lastAiTurn()||{}).text || '');
+      session.studied = false;
+      return issueTask(strat, after + (strat.id==='rehearsal'
+        ? ' 앞에서 따로 설명할 내용을 내지 못했다. 학습자가 방금 푼 사전 확인 문제에서 다룬 내용 하나를 안 보고 떠올려 쓰게 하는 과업을 낸다.'
+        : ' 과업 문장 앞에 오늘 핵심을 쉬운 말 한 문장으로 먼저 짚어라.'));
+    }
     if(strat.id==='rehearsal'){
       session.flow = 'study';
       session.turns.push({ id:uid(), role:'note', kind:'recall-ready', stratId:strat.id, answered:false });
@@ -7165,8 +7187,7 @@ function init(){
       const i = +aqA.dataset.i;
       if(session.prior.items[i]) session.prior.items[i].a = aqA.value;
       const btn = document.querySelector('.aq-submit');
-      { const g = document.querySelector('.aq-gate'); const miss = session.prior.items.map((it,k)=>((it.a||'').trim() && it.conf!=null)?null:(k+1)+'번').filter(Boolean);
-        if(g){ g.textContent = miss.length ? `아직 안 한 문항: ${miss.join(', ')} — 답과 "맞을 것 같아요?"를 모두 골라요. 모르면 "모르겠어요"라고 써도 돼요` : ''; } }
+      { const g = document.querySelector('.aq-gate'); if(g) g.textContent = CS.quizGateHint(session.prior.items); }
       if(btn) btn.disabled = !activationQuizValid();
       return;
     }

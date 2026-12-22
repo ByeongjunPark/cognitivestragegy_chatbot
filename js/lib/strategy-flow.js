@@ -119,6 +119,36 @@
     return 'lower';
   }
 
+  // (2026-12 실제 검증) 사전 확인 문제 [다 적었어요]가 꺼져 있는 까닭을 정확히 말한다. 답은 다 썼는데 "맞을 것 같아요?"를
+  // 안 고른 경우에도 예전 안내는 "아직 안 한 문항: — "처럼 비어 보여 학생이 왜 못 내는지 알 수 없었다.
+  // 원리7 이해 점검은 채점 전에 고른 느낌과 결과를 비교하므로, 느낌 고르기도 빠뜨리면 안 된다.
+  function quizGateHint(items) {
+    const list = items || [];
+    const noAns = [], noConf = [];
+    list.forEach((it, i) => {
+      if (!String((it && it.a) || '').trim()) noAns.push(i + 1 + '번');
+      else if (!it || it.conf == null) noConf.push(i + 1 + '번');
+    });
+    const parts = [];
+    if (noAns.length) parts.push(`아직 답을 안 쓴 문항: ${noAns.join(', ')} (모르면 "모르겠어요"라고 써도 돼요)`);
+    if (noConf.length) parts.push(`"맞을 것 같아요?"를 안 고른 문항: ${noConf.join(', ')}`);
+    return parts.join(' · ');
+  }
+
+  CS.quizGateHint = quizGateHint;
+  // (2026-12 실제 solar-pro4 검증) 첫 과업 앞 '핵심 설명' 턴이 설명 없이 "그 까닭을 말해 줘서 고마워요. 그럼 이제 … 첫 걸음을 해 볼게요."로
+  // 끝난 일이 있었다. 그 뒤 '다 읽었나요? 가리고 떠올려 쓰기' 카드가 떠서, 떠올릴 내용이 없는데 떠올리라는 흐름이 됐다.
+  // 설명 턴이 실제로 설명을 담았는지(예시가 있고, 감사·예고 말만이 아닌지) 본다.
+  function studyLooksOk(text) {
+    const t = String(text || '').trim();
+    if (!/(예를 들어|예를 들면|예컨대)/.test(t)) return false;
+    const sents = t.split(/(?<=[.!?。？！])\s+/).filter(x => x.trim());
+    const filler = /(고마워요|고맙습니다|좋아요|해 볼게요|해 봐요|시작해 볼까요|첫 걸음|첫걸음)/;
+    const body = sents.filter(x => !filler.test(x));
+    return body.length >= 2 && body.join(' ').replace(/\s/g, '').length >= 30;
+  }
+
+  CS.studyLooksOk = studyLooksOk;
   CS.fadeSignal = fadeSignal;
   CS.fadeDecision = fadeDecision;
   CS.strategyGuide = strategyGuide;

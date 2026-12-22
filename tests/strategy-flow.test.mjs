@@ -19,7 +19,8 @@ function harness(opts) {
     CS, console,
     session: { turns: [], strategies: o.strategies || ['elaboration'], support: o.support || 'mid', ctx: { grade: o.grade || '초등학교 5학년' }, tasks: [], studied: o.studied !== false },
     effSupport: () => o.support || 'mid',
-    ai(instr, kind, so, opts) { ctx.session.turns.push({ role: 'ai', text: '설명', instr }); log.push('ai:' + (opts && opts.noQuestion ? 'explain' : (kind || ''))); return Promise.resolve(); },
+    flag() {},
+    ai(instr, kind, so, opts) { ctx.session.turns.push({ role: 'ai', text: o.aiText || '기후는 오랫동안 나타나는 날씨의 평균이에요. 사람이 석탄과 석유를 많이 쓰면 공기가 더 따뜻해져요. 예를 들어 여름이 점점 더 더워지는 것이 그 모습이에요.', instr }); log.push('ai:' + (opts && opts.noQuestion ? 'explain' : (kind || ''))); return Promise.resolve(); },
     strategyPickMode: 'initial', pendingStrategyPick: [], busy: false,
     uid: (() => { let n = 0; return () => 'id' + (++n); })(),
     esc: s => String(s), $: () => null,
@@ -245,4 +246,27 @@ test('방법 추천 근거가 말이 되게: 방법 알기 점수로 표·그림
   assert.ok(!/strategy:\s*\{ id:'organization'/.test(between('const WEAK_STRAT_HINT = {', '};')));
   const pick = between('function strategyPickHTML(picked){', 'function suggestStrategyCheck');
   assert.ok(pick.includes('점검해 보니 ${esc(weakW.why)}') && pick.includes('평소 내 공부법과 비슷해요'));
+});
+
+test('핵심 설명 턴이 설명 없이 감사·예고만 하면 다시 만들고, 그래도 없으면 가리고 떠올리기를 띄우지 않는다(실제 solar-pro4 관찰)', async () => {
+  const empty = '그 까닭을 말해 줘서 고마워요. 그럼 이제 안 보고 떠올려 보기 첫 걸음을 해 볼게요.';
+  assert.equal(CS.studyLooksOk(empty), false);
+  assert.equal(CS.studyLooksOk('기후는 오랫동안 나타나는 날씨의 평균이에요. 사람이 석탄과 석유를 많이 쓰면 공기가 더 따뜻해져요. 예를 들어 여름이 점점 더 더워지는 것이 그 모습이에요.'), true);
+  const { ctx, log, api } = harness({ studied: false, support: 'mid', strategies: ['rehearsal'], aiText: empty });
+  await api.startStrategy(api.currentApplyStrat());
+  assert.equal(log.filter(x => x === 'ai:explain').length, 2, '한 번 더 만든다');
+  assert.ok(!log.includes('recall-ready'), '떠올릴 내용이 없으면 가리고 떠올리기 카드를 띄우지 않는다');
+  assert.equal(log[log.length - 1], 'task:rehearsal');
+  assert.equal(ctx.session.turns.filter(t => t.role === 'ai' && t.text === empty).length, 1, '실패한 첫 말은 지운다');
+});
+
+test('사전 확인 문제 안내: 답을 안 쓴 문항과 "맞을 것 같아요?"를 안 고른 문항을 나눠 말한다', () => {
+  assert.equal(CS.quizGateHint([{ a: '가뭄', conf: 1 }, { a: '', conf: null }, { a: '모르겠어요', conf: null }]),
+    '아직 답을 안 쓴 문항: 2번 (모르면 "모르겠어요"라고 써도 돼요) · "맞을 것 같아요?"를 안 고른 문항: 3번');
+  assert.equal(CS.quizGateHint([{ a: '가뭄', conf: 0 }]), '');
+});
+
+test('index.html 연결: 사전 확인 "모르겠어요"는 코드로 0점, 교사용 원문 문장은 공부 자료로 안 띄운다', () => {
+  assert.ok(between('async function gradeDiagItems(', 'function hidePreKeys(').includes('if(CS.isDontKnow(it.a)){ lv = 0;'));
+  assert.ok(HTML.includes('CS.quizGateHint(items)') && HTML.includes('g.textContent = CS.quizGateHint(session.prior.items)'));
 });
