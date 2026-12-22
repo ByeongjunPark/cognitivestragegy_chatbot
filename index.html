@@ -6436,7 +6436,7 @@ function enterResidual(){
   renderWrapStrip('#residual-strip', 'residual');
   $('#res-std').textContent = trim(session.ctx.std,60); // (WP2-7) 교육과정 코드는 학생 화면 본문에 보이지 않게
   $('#res-start').textContent = `문제 받기 (${(session.prior.items||[]).length || (session.diagTags||[]).length}문항)`;
-  $('#res-strat').textContent = session.strategyLabel || '안 골랐어요';
+  $('#res-strat').textContent = practisedStrats().map(x=>x.label).join(', ') || session.strategyLabel || '안 골랐어요';
   $('#res-prescore').textContent = session.prior.diagScore!=null ? session.prior.diagScore+'점' : '측정 안 됨';
   const done = session.residual.result;
   $('#res-gate').hidden = session.residual.started;
@@ -6450,10 +6450,16 @@ function enterResidual(){
 // 요청사항(11번째 피드백) 7: 문항마다 대화 중 실제로 썼던 인지전략(session.strategies) 중
 // 하나를 그대로 짝지운다("쌍둥이 과제") — 학습자가 다시 전략을 고르는 화면 없이, 대화에서
 // 연습했던 전략별로 비슷한 난이도의 새 소재만 바꾼 문제를 낸다.
+// (2026-12 실제 검증) 중간에 방법을 바꾸면 '이야기할 때 쓴 방법'에 마지막 방법만 남아, 실제로 써서 해낸 앞 방법이 쌍둥이 문제에서 빠졌다.
+// 원리13 쌍둥이 과제는 "대화 중 실제로 쓴 전략"과 짝지으므로, 과업에서 실제로 쓴 방법을 먼저 넣고 지금 고른 방법을 더한다.
+function practisedStrats(){
+  const ids = [...new Set([...(session.tasks||[]).filter(t=>(t.evals||[]).some(e=>e && e.strategyUsed!==false)).map(t=>t.stratId), ...(session.strategies||[])])];
+  return ids.map(id=>STRATS.find(x=>x.id===id)).filter(Boolean);
+}
 async function startResidual(){
   session.residual.started = true; enterResidual();
   $('#res-items').innerHTML = `<p class="hint">문제를 만드는 중…</p>`;
-  const usedStrats = activeStrats();
+  const usedStrats = practisedStrats();
   // (개선) 원리13: 사후 문항을 사전 문항과 같은 유형·난이도의 "평행 문항"으로 내서 전후 비교가 의미
   // 있게 한다(예전엔 사전=기억·예시·설명·적용, 사후=근접·원거리 전이로 구인이 달랐다).
   // 지침 13-1("인지 전략 기반 과업과 유사한 형태")은 서술형 두 문항(설명·적용)에 대화 중 썼던 전략의
