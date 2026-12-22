@@ -307,3 +307,31 @@ test('과업이 화면에 없는 글을 가리키는지 본다(글을 직접 넣
   assert.equal(CS.refersMissingText('다음 글에서 중심 내용을 찾아 써 봐요. "우리 학교에는 여러 동아리가 있습니다. 동아리에 들면 학교생활이 즐겁습니다."'), false);
   assert.equal(CS.refersMissingText('내 경험에서 예를 하나 들어 봐요.'), false);
 });
+
+test('스스로 점검 결과 카드는 채점 방식·하위 지표·상황 기록을 함께 옮긴다(옛 설명이 붙지 않게)', () => {
+  const src = between('function pushMetaScoreCard(){', 'renderStream();');
+  for (const k of ['scoreVersion:', 'indLabels:', 'task:']) assert.ok(src.includes(k), k);
+});
+
+test('돌아보기 글에 ___ 빈칸이 남으면 넘어가지 못한다', () => {
+  const src = between('function syncReflectGate(){', 'function enterReflect(){');
+  assert.match(src, /_\{2,\}/); assert.ok(src.includes('빈칸을 내 말로 채워요'));
+});
+
+test('방법 사용 진단에 방법마다 답에서 보이는 근거를 준다(예시로 연결하기 오판 막기)', () => {
+  for (const id of ['rehearsal', 'elaboration', 'organization', 'critical', 'monitoring']) assert.ok(CS.strategyEvidence(id).length > 10, id);
+  assert.match(CS.strategyEvidence('elaboration'), /생활 속 예/);
+  const src = between('async function evaluateAttempt(', 'const j = parseJSON(raw);');
+  assert.ok(src.includes('CS.strategyEvidence(spec.stratId)'));
+  assert.ok(src.includes('하나라도 보이면 true'));
+});
+
+test('학생 화면 목적격 조사는 받침에 맞춘다', () => {
+  assert.equal(CS.eulReul('고쳐서 다시 해 볼래요'), '를');
+  assert.equal(CS.eulReul('방법 바꾸기'), '를');
+  assert.equal(CS.eulReul('예시로 연결하기'), '를');
+  assert.equal(CS.eulReul('같은 방법으로 하나 더'), '를');
+  assert.equal(CS.eulReul('표·그림으로 정리'), '를');
+  assert.equal(CS.eulReul('따져서 살펴보기'), '를');
+  assert.equal(CS.eulReul('핵심'), '을');
+});

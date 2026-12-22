@@ -54,8 +54,12 @@
   function metaTaskScore(input) {
     const inp = input || {};
     const items = (inp.items || []).map((it, i) => ({ it, i })).filter(x => x.it && x.it.conf != null && x.it.score != null);
-    const agree = items.map(x => (+x.it.conf === 1) === (+x.it.score >= 50));
-    const understand = items.length ? round(agree.filter(Boolean).length / items.length * 100) : null;
+    // 모니터링 정확도(절대 정확도, Schraw 2009): 1 - |자신감(1/0) - 점수/100|.
+    // 실제 검증: 50점(일부만 맞음)에 "맞을 것 같아요"를 골라도 "느낌이 맞았어요"로 쳐 주던 것을 반만 맞은 것으로 센다.
+    const accOf = x => 1 - Math.abs((+x.it.conf === 1 ? 1 : 0) - Math.max(0, Math.min(100, +x.it.score)) / 100);
+    const acc = items.map(accOf);
+    const agree = acc.map(a => a >= 1);
+    const understand = items.length ? round(acc.reduce((a, b) => a + b, 0) / items.length * 100) : null;
     const sc = inp.scenarios || [];
     const sOk = sc.map(x => x.pick != null && x.pick === x.key);
     const strategy = sc.length ? round(sOk.filter(Boolean).length / sc.length * 100) : null;
@@ -68,7 +72,7 @@
     return {
       detail: { understand, strategy, connect },
       indLabels: {
-        understand: items.map((x, j) => ({ label: `${x.i + 1}번 ${+x.it.conf === 1 ? '자신 있음' : '헷갈림'} → ${+x.it.score >= 50 ? '맞음' : '아직'}`, on: agree[j] })),
+        understand: items.map((x, j) => ({ label: `${x.i + 1}번 ${+x.it.conf === 1 ? '자신 있음' : '헷갈림'} → ${+x.it.score >= 100 ? '맞음' : +x.it.score > 0 ? '일부 맞음' : '아직'}`, on: agree[j], part: acc[j] > 0 && acc[j] < 1 })),
         strategy: sc.map((x, j) => ({ label: x.short || `상황 ${j + 1}`, on: sOk[j] })),
         connect: hasOpt ? [{ label: '이어지는 것 고르기', on: pickOk }, { label: '같은 점 말하기', on: !!c.relOk }] : [{ label: '이어지는 것과 같은 점 말하기', on: !!c.relOk }]
       }
@@ -91,8 +95,8 @@
     return {
       id: s.id || null, date: String(s.startedAt || '').slice(0, 10), subject: s.ctx.subject, subjKey: s.ctx.subjKey || s.ctx.subject, code: s.ctx.code || '', grade: s.ctx.grade || '', area: s.ctx.area || '',
       std: s.ctx.std, goal: s.goal || '', sameSubject: !!same.length,
-      strategies: (s.strategies || []).slice(), promise: String(r.note || r.noteA || '').trim(), journal: String((s.residual && s.residual.journal) || '').trim(),
-      hard: last && last.missing && last.missing[0] ? String(last.missing[0]) : '', errorType: errs[errs.length - 1] || '',
+      strategies: (s.strategies || []).slice(), promise: [r.note, r.noteA].map(x => String(x || '').trim()).find(x => x && !/_{2,}/.test(x)) || '', journal: String((s.residual && s.residual.journal) || '').trim(),
+      hard: last && last.missing && last.missing[0] ? String(last.missing[0]).replace(/학습자가/g, '내가').replace(/학습자의?/g, '내') : '', errorType: errs[errs.length - 1] || '',
       plan: s.nextPlan || null, planWhy: s.nextPlanWhy || '', wonder: s.wonder || '',
       pre: s.prior && s.prior.diagScore != null ? s.prior.diagScore : null, post: s.residual && s.residual.postScore != null ? s.residual.postScore : null,
       postDeferred: !!(s.residualDeferred && !(s.residual && s.residual.result))

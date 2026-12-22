@@ -356,8 +356,8 @@ function metaFormHTML(t){
     <input class="input mf-text" data-k="usualText" placeholder="${esc(META_USUAL.ph)}" value="${esc(uv.text||'')}" maxlength="120" /></div>`;
   const judged = items.map((it,i)=>({ it, i })).filter(x=>x.it.conf!=null);
   const monitor = judged.length ? `<div class="mf-row"><label class="field-label"><span class="mf-n">①</span> 이해 점검 — 아는 것 확인 때 내 느낌은 맞았을까요?</label>
-    <div class="mf-mon">${judged.map(({it,i})=>{ const graded = it.score!=null, ok = graded && ((+it.conf===1)===(it.score>=50));
-      return `<div class="mf-mon-row ${!graded?'':ok?'ok':'no'}"><span class="mf-mon-n">${i+1}번</span><span>${+it.conf===1?'😀 맞을 것 같았어요':'🤔 잘 모르겠었어요'}</span><span class="mf-mon-arrow">→</span><span>${!graded?'채점 못 했어요':it.score>=100?'맞았어요':it.score>=50?'일부 맞았어요':'아직이에요'}</span><b>${!graded?'':ok?'✓ 느낌이 맞았어요':'느낌과 달랐어요'}</b></div>`; }).join('')}</div>
+    <div class="mf-mon">${judged.map(({it,i})=>{ const graded = it.score!=null, part = graded && it.score>0 && it.score<100, ok = graded && !part && ((+it.conf===1)===(it.score>=100));
+      return `<div class="mf-mon-row ${!graded?'':ok?'ok':part?'part':'no'}"><span class="mf-mon-n">${i+1}번</span><span>${+it.conf===1?'😀 맞을 것 같았어요':'🤔 잘 모르겠었어요'}</span><span class="mf-mon-arrow">→</span><span>${!graded?'채점 못 했어요':it.score>=100?'맞았어요':it.score>=50?'일부 맞았어요':'아직이에요'}</span><b>${!graded?'':ok?'✓ 느낌이 맞았어요':part?(+it.conf===1?'자신 있었지만 일부만 맞았어요':'헷갈린 만큼 일부만 맞았어요'):'느낌과 달랐어요'}</b></div>`; }).join('')}</div>
     <input class="input mf-text" data-k="understand" placeholder="가장 헷갈린 부분을 한 줄로(선택)" value="${esc(f.understandText||'')}" maxlength="120" /></div>` : '';
   const scen = `<div class="mf-row"><label class="field-label"><span class="mf-n">②</span> 방법 알기 — 이럴 땐 어떤 방법이 가장 알맞을까요? <span class="req-tag">하나씩 고르기</span></label>
     ${(t.scen||[]).map(id=>{ const sc = STRAT_SCENARIOS.find(x=>x.id===id), cur = (f.scen||{})[id];

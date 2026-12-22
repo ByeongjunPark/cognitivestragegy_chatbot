@@ -1118,7 +1118,7 @@
   .mf-n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;align-items:center;justify-content:center;font-size:12px;margin-right:4px}
   .mf-mon{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
   .mf-mon-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;background:var(--surface-2);border-radius:10px;padding:7px 10px}
-  .mf-mon-row.ok{background:#e7f6ee}.mf-mon-row.no{background:#fff4de}
+  .mf-mon-row.ok{background:#e7f6ee}.mf-mon-row.no{background:#fff4de}.mf-mon-row.part{background:#f3f1e4}
   .mf-mon-row .mf-mon-n{font-weight:800}.mf-mon-row .mf-mon-arrow{color:var(--muted)}
   .mf-mon-row b{margin-left:auto;font-size:12.5px}
   .mf-scen{margin:6px 0 10px}
@@ -2361,7 +2361,7 @@ function taskById(id){ return (session.tasks||[]).find(x=>x.id===id) || null; }
 async function evaluateAttempt(spec, attemptText){
   const raw = await callLLM([
     { role:'system', content:'너는 학습 과업 진단 보조자다. 반드시 순수 JSON만 출력한다. 학습자가 실제로 쓴 내용에만 근거하고, 없는 내용을 지어내지 않는다.' },
-    { role:'user', content:`성취기준: ${session.ctx.std}\n교육과정 해설(정확성 판단 기준): ${session.ctx.concept||'-'}\n과업: ${spec.task}\n결과물 형태: ${spec.form}\n성공 기준: ${spec.criteria.map((c,i)=>`(${i+1}) ${c}`).join(' ')}\n예상 착오: ${spec.commonErrors.join(', ')||'-'}\n공부 방법: ${(STRATS.find(x=>x.id===spec.stratId)||{}).label||'-'}\n학습자의 시도: """${attemptText}"""\n\n각 성공 기준을 충족했는지 판단하라. met에는 학습자의 시도 속 글자로 직접 확인되는 것만 넣는다(추정·"전제로 함" 같은 관대한 해석 금지). 각 항목은 "기준 요약: 짧은 인용이나 근거" 꼴로 40자 이내, 초등학생도 읽을 쉬운 말로. 학습자가 이 과업이 아닌 다른 질문에 답했다면 그 사실을 missing에 적어라. 착오 유형(errorType)은 다음 중 하나: ${ERROR_TYPES.join(', ')}. level은 0(대부분 미충족)/1(일부 충족)/2(대부분 충족). strategyUsed는 학습자가 이 공부 방법을 실제로 썼는지 true/false. selfExplain은 학습자가 시도 안에서 왜 그런지·어떻게 했는지를 자기 말로 설명했는지: 0(설명 없이 답만 씀), 1(설명은 있으나 이유·과정이 빠졌거나 남의 말을 옮김), 2(자기 말로 이유나 과정을 맞게 설명함).\n{"met":["기준 요약 — 근거 인용"],"missing":["기준 요약 — 근거"],"errorType":"...","level":1,"strategyUsed":true,"selfExplain":1}` }
+    { role:'user', content:`성취기준: ${session.ctx.std}\n교육과정 해설(정확성 판단 기준): ${session.ctx.concept||'-'}\n과업: ${spec.task}\n결과물 형태: ${spec.form}\n성공 기준: ${spec.criteria.map((c,i)=>`(${i+1}) ${c}`).join(' ')}\n예상 착오: ${spec.commonErrors.join(', ')||'-'}\n공부 방법: ${(STRATS.find(x=>x.id===spec.stratId)||{}).label||'-'}${CS.strategyEvidence(spec.stratId) ? ` (이 방법을 썼다고 보는 근거: ${CS.strategyEvidence(spec.stratId)})` : ''}\n학습자의 시도: """${attemptText}"""\n\n각 성공 기준을 충족했는지 판단하라. met에는 학습자의 시도 속 글자로 직접 확인되는 것만 넣는다(추정·"전제로 함" 같은 관대한 해석 금지). 각 항목은 "기준 요약: 짧은 인용이나 근거" 꼴로 40자 이내, 초등학생도 읽을 쉬운 말로. 학습자가 이 과업이 아닌 다른 질문에 답했다면 그 사실을 missing에 적어라. 착오 유형(errorType)은 다음 중 하나: ${ERROR_TYPES.join(', ')}. level은 0(대부분 미충족)/1(일부 충족)/2(대부분 충족). strategyUsed는 학습자가 이 공부 방법을 실제로 썼는지 true/false — 위 '근거'가 시도 안에 하나라도 보이면 true다. 과업이 이 방법으로 하도록 짜여 있고 학습자가 과업대로 했으면 방법을 쓴 것이다. selfExplain은 학습자가 시도 안에서 왜 그런지·어떻게 했는지를 자기 말로 설명했는지: 0(설명 없이 답만 씀), 1(설명은 있으나 이유·과정이 빠졌거나 남의 말을 옮김), 2(자기 말로 이유나 과정을 맞게 설명함).\n{"met":["기준 요약 — 근거 인용"],"missing":["기준 요약 — 근거"],"errorType":"...","level":1,"strategyUsed":true,"selfExplain":1}` }
   ], { temperature:0 });
   const j = parseJSON(raw);
   if(!j || typeof j.level!=='number') throw new Error('eval shape');
@@ -4062,9 +4062,10 @@ function paintProcessBar(){
 }
 function pushNote(text){ session.turns.push({ id:uid(), role:'note', text }); renderStream(); }
 function pushMetaScoreCard(){
+  // 실제 검증: 채점 방식(v3)·하위 지표·상황 기록을 옮기지 않아, 수행으로 잰 결과 카드에 옛 설명("내가 쓴 답에 정해 둔 세 가지")이 붙었다.
   const md = session.meta.scoreDetail;
   // 채점에 실패하면 0점이 아니라 "이번엔 채점하지 못했어요"로 보인다(null 유지)
-  session.turns.push({ id:uid(), role:'note', kind:'meta-score', text:'', meta:{ ...(md||{}), scoreDetail: md||null, indicators:session.meta.indicators||null, scoreEvidence:session.meta.scoreEvidence||null, gradeFailed: !md, feedback:session.meta.feedback, calib:session.meta.calib||null } });
+  session.turns.push({ id:uid(), role:'note', kind:'meta-score', text:'', meta:{ ...(md||{}), scoreDetail: md||null, indicators:session.meta.indicators||null, indLabels:session.meta.indLabels||null, scoreVersion:session.meta.scoreVersion||null, task:session.meta.task||null, scoreEvidence:session.meta.scoreEvidence||null, gradeFailed: !md, feedback:session.meta.feedback, calib:session.meta.calib||null } });
   renderStream();
 }
 // (WP1-5, 전문가4 "돌아보기 자동 문장 오분류") 버튼이 대신 보낸 말을 정규식으로 알아내던 방식은 새 버튼이 생길 때마다 샜다.
@@ -5866,7 +5867,7 @@ function sendChat(){
     }
     { const pick = strategyFromText(v);
       if(pick.length){ pick.forEach(id=>{ if(!pendingStrategyPick.includes(id)) pendingStrategyPick.push(id); }); renderStream();
-        pushNote(`"${pick.map(id=>STRATS.find(x=>x.id===id).label).join(', ')}"을(를) 골라 뒀어요. 맞으면 아래 [이 방법으로 시작]을 눌러요.`); }
+        pushNote(`"${pick.map(id=>STRATS.find(x=>x.id===id).label).join(', ')}"${CS.eulReul(STRATS.find(x=>x.id===pick[pick.length-1]).label)} 골라 뒀어요. 맞으면 아래 [이 방법으로 시작]을 눌러요.`); }
       else pushNote('공부 방법은 위 카드에서 골라요. 방법 이름을 써도 돼요(예: 표·그림으로 정리하기).'); }
     return;
   }
@@ -6165,7 +6166,7 @@ function flowDecideHTML(t){
   }
   return `<div class="meta-score-card"><div class="msc-title">다음엔 어떻게 할까요? 내가 골라요</div>
     ${t.growth?`<div class="msc-note">${esc(t.growth)}</div>`:''}
-    ${recOpt?`<div class="msc-note">AI 생각: ${esc(t.why)} 그래서 "${esc(recOpt.label)}"을(를) 권해요.</div>`:''}
+    ${recOpt?`<div class="msc-note">AI 생각: ${esc(t.why)} 그래서 "${esc(recOpt.label)}"${CS.eulReul(recOpt.label)} 권해요.</div>`:''}
     ${cpWait?`<div class="msc-note">${esc(CS.COPY.decideAfterCheckpoint)}</div>`:''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${t.options.map(o=>`<button type="button" class="btn btn-sm ${o.k===t.recommend?'btn-primary':''} fd-btn" data-id="${t.id}" data-k="${o.k}" ${cpWait?'disabled':''}>${esc(o.label)}</button>`).join('')}</div></div>`;
 }
@@ -6240,6 +6241,9 @@ function syncReflectGate(){
   const rg = $('#reflect-gate'); const miss = [];
   const shallowHint = (sel, box) => { const v = (($(sel)||{}).value||'').trim(); const h = $(box); if(h){ const show = v.length>0 && (v.length < MIN_REFLECT || isShallowAnswer(v)); h.hidden = !show; h.textContent = show ? '조금 더 구체적으로 써 볼까요? 예: "나는 ○○할 때 AI에게 물었는데, 다음엔 먼저 ○○를 해 볼래요."' : ''; } };
   shallowHint('#in-reflect', '#shallow-b'); shallowHint('#in-reflect-a', '#shallow-a');
+  // 실제 검증: 예시 문장을 눌러 넣고 ___을 안 채운 채 저장돼, 다음 공부에 "___"라고 물었을 때… 가 다짐으로 떴다.
+  const blankLeft = sel => /_{2,}/.test((($(sel)||{}).value||''));
+  if(blankLeft('#in-reflect') || blankLeft('#in-reflect-a')) miss.push('___ 빈칸을 내 말로 채워요');
   if(cfg().reflectOneScreen){
     if((($('#in-reflect')||{}).value||'').trim().length < MIN_REFLECT) miss.push('돌아보며 적기를 한 문장 이상 적어요');
     $('#reflect-next-b').disabled = miss.length>0; $('#reflect-later').disabled = miss.length>0;

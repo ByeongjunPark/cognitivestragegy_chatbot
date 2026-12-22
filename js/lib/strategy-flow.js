@@ -175,4 +175,18 @@
   CS.decisionOptions = decisionOptions;
   CS.growthLine = growthLine;
   CS.repeatsEarlier = repeatsEarlier;
+
+  /* 방법을 실제로 썼는지 진단할 때 판단 근거(원리9 점검).
+     실제 검증: 중1 수학에서 "우리 반 신발 치수 조사"로 예를 들어 답했는데, 진단이 방법 이름만 받아
+     "고른 방법은 아직 안 썼어요"로 판정했다. 방법마다 답에서 보이는 근거를 함께 준다. */
+  const STRAT_EVIDENCE = {
+    rehearsal: '자료를 보지 않고 핵심 낱말·뜻·규칙을 자기 기억으로 떠올려 적었다',
+    elaboration: '생활 속 예, 자기 경험, 전에 배운 것과 이어 든 예가 하나라도 들어 있다',
+    organization: '표·목록·구분·순서·묶음으로 내용을 짜임새 있게 나누어 정리했다',
+    critical: '어떤 주장이나 답이 맞는지 근거를 따지거나, 반대되는 예·다른 생각을 들었다',
+    monitoring: '스스로 맞는지 확인하거나, 아는 것과 헷갈리는 것을 나누어 짚었다'
+  };
+  CS.strategyEvidence = id => STRAT_EVIDENCE[id] || '';
+  // 학생에게 보이는 문장의 목적격 조사: 받침 있으면 을, 없으면 를("을(를)"을 학생 화면에 그대로 쓰지 않게)
+  CS.eulReul = w => { const t = String(w || '').trim(); const c = t.charCodeAt(t.length - 1); if (!(c >= 0xAC00 && c <= 0xD7A3)) return '을(를)'; return (c - 0xAC00) % 28 ? '을' : '를'; };
 })(typeof window !== 'undefined' ? window : globalThis);

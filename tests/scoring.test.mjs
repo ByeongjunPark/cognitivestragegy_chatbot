@@ -181,6 +181,14 @@ test('스스로 점검을 거부·장난 답만 했으면 0점이 아니라 "건
   assert.equal(v.ok, false); assert.equal(v.skipped, true); assert.equal(v.failed, false);
 });
 
+test('스스로 점검: 50점(일부 맞음)은 자신감과 반만 맞은 것으로 센다(절대 정확도)', () => {
+  const r = CS.metaTaskScore({ items: [{ conf: 1, score: 50 }, { conf: 0, score: 50 }, { conf: 0, score: 0 }, { conf: 1, score: 100 }], scenarios: [], connect: {} });
+  assert.equal(r.detail.understand, 75);
+  assert.equal(r.indLabels.understand[0].on, false); assert.equal(r.indLabels.understand[0].part, true);
+  assert.match(r.indLabels.understand[0].label, /일부 맞음/);
+  assert.equal(r.indLabels.understand[2].on, true);
+});
+
 test('지난 공부와 이어 주기: 같은 과목의 가장 최근 기록에서 다짐·어려웠던 점·점수를 고른다', () => {
   const mk = (d, subj, extra) => Object.assign({ startedAt: d, ctx: { subject: subj, std: subj + ' 성취기준' }, reflect: {}, tasks: [] }, extra || {});
   const S = [
@@ -195,6 +203,17 @@ test('지난 공부와 이어 주기: 같은 과목의 가장 최근 기록에�
   const b = CS.prevLink(S, '과학');
   assert.equal(b.subject, '사회'); assert.equal(b.sameSubject, false);
   assert.equal(CS.prevLink([], '수학'), null);
+});
+
+test('지난 공부와 이어 주기: ___ 빈칸이 남은 다짐은 쓰지 않고, 채점 말투의 "학습자"는 "내"로 바꾼다', () => {
+  const S = [{ startedAt: '2026-11-08', ctx: { subject: '수학', std: 's' },
+    reflect: { note: '"___"라고 물었을 때 도움이 됐어요.', noteA: '다음엔 내가 먼저 풀어 볼래요.' },
+    tasks: [{ evals: [{ level: 1, missing: ['겉넓이 구하는 방법을 학습자 말로 직접 설명한 문장 없음'] }] }] }];
+  const a = CS.prevLink(S, '수학');
+  assert.equal(a.promise, '다음엔 내가 먼저 풀어 볼래요.');
+  assert.equal(a.hard, '겉넓이 구하는 방법을 내 말로 직접 설명한 문장 없음');
+  S[0].reflect.noteA = '나는 ___할 때 AI에게 맡겼어요.';
+  assert.equal(CS.prevLink(S, '수학').promise, '');
 });
 
 test('화면에 없는 표·자료·지문을 가리키는 말을 잡고, 자료를 직접 써 준 말은 통과시킨다', () => {
