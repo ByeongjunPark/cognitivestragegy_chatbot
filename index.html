@@ -2194,6 +2194,10 @@ function showPending(){
   box.scrollTop=box.scrollHeight;
 }
 // 학습자가 탐구 대화에서 오늘 내용에 대한 자기 답·생각을 한 번이라도 썼는지(과업 시도 진단이 있거나, 버튼이 아닌 직접 쓴 말이 있었는지)
+function lastLearnerClaim(){
+  const t = [...(session.turns||[])].reverse().find(t=>t.role==='me' && t.phase==='explore' && t.src==='typed' && String(t.text||'').replace(/\s/g,'').length >= 8 && !isHelpRequest(t.text) && !CS.isStuck(t.text));
+  return t ? String(t.text).slice(0,120).replace(/"/g,"'") : '';
+}
 function learnerClaimSoFar(){
   if((session.tasks||[]).some(t=>(t.evals||[]).length)) return true;
   return (session.turns||[]).some(t=>t.role==='me' && t.phase==='explore' && t.src==='typed' && String(t.text||'').replace(/\s/g,'').length >= 8 && !isHelpRequest(t.text) && !CS.isStuck(t.text));
@@ -2211,6 +2215,7 @@ ${/영어/.test(String(session.ctx.subject||'')) ? '과목 규칙(영어): 과�
 적용할 공부 방법: ${strat.label}(${strat.theory})
 이 방법의 과업 원칙: ${STRAT_TASK_GUIDE[strat.id]||strat.verb}
 ${strat.id==='critical' && !learnerClaimSoFar() ? '지금 상황(중요): 학습자가 아직 오늘 내용에 대한 자기 답이나 주장을 쓴 적이 없어 따져 볼 거리가 없다. 이번 과업은 따지기의 첫 단계로, 오늘 핵심 물음에 대한 학습자 자신의 답이나 생각을 낱말이나 짧은 말로 쓰게 하라(근거 따지기·반례 찾기는 다음 과업에서 한다).' : ''}
+${strat.id==='critical' && learnerClaimSoFar() && lastLearnerClaim() ? `지금 상황(중요): 학습자가 앞에서 쓴 자기 답 "${lastLearnerClaim()}"을 따져 볼 거리로 삼아라. 새 내용을 떠올리게 하지 말고, 그 답의 근거가 맞는지·늘 그런지·다르게 볼 수 있는지 가운데 하나를 살피게 하라. 성공 기준 하나는 "내 답에서 따져 볼 점을 하나 찾았다"처럼 따지는 행동이어야 한다(원리8: 고른 방법이 과업에 드러나야 한다).` : ''}
 도움 정도: ${effSupport()==='high'?'과업을 작게 쪼개고 첫 단서를 준다':effSupport()==='mid'?'방향만 준다':'과업만 주고 단서는 주지 않는다'}
 ${session.ctx.subject==='수학' && (session.tasks||[]).length ? `앞서 낸 과업: ${(session.tasks||[]).slice(-3).map(t=>'"'+t.task+'"').join(', ')} — 이번에는 같은 성취기준 안에서 유형이나 난이도가 다른 문제(예: 계산 → 문장제 → 오류 찾기 → 거꾸로 풀기)로 낸다. 새 문제는 1개만.` : ''}
 ${lastEval ? `직전 시도 진단: 빠진 점=${(lastEval.missing||[]).join(', ')||'없음'}, 착오 유형=${lastEval.errorType||'-'} — 이번 과업은 이 부분을 다시 다룰 수 있게 해라.` : ''}
@@ -2246,7 +2251,11 @@ async function issueTask(strat, leadInstr){
   try{ await ai(leadInstr + specInstr + structHint + ` "~해 볼까요?"처럼 허락을 구하지 말고 "~를 해 봐요"처럼 과업을 분명히 내려라.`, offerStructs ? 'struct-offer' : null, offerStructs, spec ? { repeatFallback: CS.COPY.taskFallback(spec.task) } : {}); } finally { session._suppressCp = false; }
   if(spec){
     const t = [...session.turns].reverse().find(x=>x.role==='ai' && !x.structured);
-    if(t) t.taskId = spec.id;
+    if(t){
+      t.taskId = spec.id;
+      // (2026-12 실제 solar-pro4 검증) 과업 문장 없이 감사·예고만 나오면 학생은 성공 기준만 보고 무엇을 할지 모른다. 과업 문장을 그대로 붙인다.
+      if(!CS.taskStated(t.text, spec.task)){ flag('task-missing', t.text); t.text = CS.COPY.taskFallback(spec.task); }
+    }
     renderStream();
   }
   // 정리 도구는 버튼으로만 제안한다(저절로 펼치면 학생이 고르지 않은 활동판이 '멋대로' 뜬다 — 원리2).
@@ -6909,8 +6918,10 @@ function init(){
         renderStream();
         pushNote(`공부 방법을 "${strategyLabelJoined(prevIds)||'없음'}"에서 "${session.strategyLabel}"로 바꿨어요.`);
         session.awaitingChangeReason = true;
+        paintPhase(); // (2026-12 실제 검증) 바꾼 뒤에도 위쪽 '방법' 배지가 옛 방법 이름으로 남아 있었다
         // (WP3-1) "왜 바꿨어?" 대신 까닭을 고를 수 있는 칩 + 직접 쓰기
-        ai('학습자가 방금 공부 방법을 바꿨다. 바꾼 것을 존중하는 한 문장만 말하라. 질문하지 마라.', 'change-reason-pick', null, { noNewTask:true, suffix:CS.COPY.strategyChangeQ });
+        // (2026-12 실제 solar-pro4 검증) 새 방법 이름을 지시에 안 넣었더니 "따져서 살펴보기"로 바꿨는데 "안 보고 떠올려 보기를 다시 골랐네요"라고 했다.
+        ai(`학습자가 방금 공부 방법을 "${strategyLabelJoined(prevIds)||'없음'}"에서 "${session.strategyLabel}"(으)로 바꿨다. 새 방법은 "${session.strategyLabel}"이다. 바꾼 것을 존중하는 한 문장만 말하라. 옛 방법을 다시 골랐다고 말하지 마라. 질문하지 마라.`, 'change-reason-pick', null, { noNewTask:true, suffix:CS.COPY.strategyChangeQ });
       } else {
         session.prepStep = 'reason';
         renderStream(); paintPhase();

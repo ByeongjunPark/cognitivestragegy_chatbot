@@ -136,6 +136,18 @@
   }
 
   CS.quizGateHint = quizGateHint;
+  // (2026-12 실제 solar-pro4 검증) 과업을 건네는 턴이 "그 까닭을 말해 줘서 고마워요. 그럼 이제 다른 방법으로 해 볼게요."로 끝나,
+  // 성공 기준 카드만 있고 무엇을 하라는지(과업 문장)가 화면에 없었다. AI 말에 과업이 실제로 들어 있는지 본다.
+  function taskStated(text, task) {
+    const toks = s => [...new Set(String(s || '').replace(/[^가-힣A-Za-z0-9\s]/g, ' ').split(/\s+/).map(w => w.replace(/(을|를|이|가|은|는|에|에서|으로|로|와|과|의|도|만|요)$/, '')).filter(w => w.length >= 2))];
+    const want = toks(task);
+    if (!want.length) return true;
+    const have = new Set(toks(text));
+    const hit = want.filter(w => [...have].some(h => h.startsWith(w) || w.startsWith(h))).length;
+    return hit / want.length >= 0.4;
+  }
+
+  CS.taskStated = taskStated;
   // (2026-12 실제 solar-pro4 검증) 첫 과업 앞 '핵심 설명' 턴이 설명 없이 "그 까닭을 말해 줘서 고마워요. 그럼 이제 … 첫 걸음을 해 볼게요."로
   // 끝난 일이 있었다. 그 뒤 '다 읽었나요? 가리고 떠올려 쓰기' 카드가 떠서, 떠올릴 내용이 없는데 떠올리라는 흐름이 됐다.
   // 설명 턴이 실제로 설명을 담았는지(예시가 있고, 감사·예고 말만이 아닌지) 본다.

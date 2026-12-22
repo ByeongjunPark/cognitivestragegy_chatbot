@@ -277,3 +277,17 @@ test('index.html 연결: 이해도 체크가 남아 있으면 다음 길 단추�
   assert.ok(between('function onDecision(id, k){', 'function flowDecideHTML(').includes('session.pendingCheckpoint) return;'));
   assert.ok(CS.COPY.decideAfterCheckpoint);
 });
+
+test('index.html 연결: 방법을 바꾸면 새 방법 이름을 지시에 넣고 위쪽 배지를 다시 그린다', () => {
+  const cf = between("const cf = e.target.closest('[data-confirm-strategy]');", "session.prepStep = 'reason';");
+  assert.ok(cf.includes('새 방법은 "${session.strategyLabel}"이다') && cf.includes('paintPhase();'));
+});
+
+test('과업 문장이 AI 말에 들어 있는지 본다(감사·예고만 있으면 과업 문장을 붙임), 따지기 과업은 학생이 쓴 답을 따지게 한다', () => {
+  const task = '내가 쓴 "자동차를 많이 타서 가뭄이 생긴다"는 생각이 늘 맞는지, 다르게 볼 수 있는 점을 하나 찾아 써 봐요.';
+  assert.equal(CS.taskStated('그 까닭을 말해 줘서 고마워요. 그럼 이제 다른 방법으로 해 볼게요.', task), false);
+  assert.equal(CS.taskStated('좋아요. 자동차를 많이 타서 가뭄이 생긴다는 내 생각이 늘 맞는지, 다르게 볼 점을 하나 찾아 써 봐요.', task), true);
+  const it = between('async function issueTask(', 'function preJudgeAttempt');
+  assert.ok(it.includes('if(!CS.taskStated(t.text, spec.task))') && it.includes('CS.COPY.taskFallback(spec.task)'));
+  assert.ok(between('async function generateTaskSpec(', 'async function issueTask(').includes('learnerClaimSoFar() && lastLearnerClaim()'));
+});
