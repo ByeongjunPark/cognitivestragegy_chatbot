@@ -291,3 +291,13 @@ test('과업 문장이 AI 말에 들어 있는지 본다(감사·예고만 있�
   assert.ok(it.includes('if(!CS.taskStated(t.text, spec.task))') && it.includes('CS.COPY.taskFallback(spec.task)'));
   assert.ok(between('async function generateTaskSpec(', 'async function issueTask(').includes('learnerClaimSoFar() && lastLearnerClaim()'));
 });
+
+test('돌아보기 다음 방법: 바꾸기 전 방법도 넣고, 실제로 쓴 방법만 "잘 맞는 방법"이라 한다(원리1·8)', () => {
+  const r = CS.strategyReview({ strategies: ['critical'], tasks: [
+    { stratId: 'rehearsal', evals: [{ level: 2, strategyUsed: true, errorType: '특별한 착오 없음', missing: [] }] },
+    { stratId: 'critical', evals: [{ level: 2, strategyUsed: false, errorType: '특별한 착오 없음', missing: [] }] }] });
+  assert.deepEqual(r.per.map(p => p.id), ['rehearsal', 'critical']);
+  assert.equal(r.rec, 'rehearsal');
+  const only = CS.strategyReview({ strategies: ['critical'], tasks: [{ stratId: 'critical', evals: [{ level: 2, strategyUsed: false, errorType: '특별한 착오 없음', missing: [] }] }] });
+  assert.match(only.reason, /아직 답에 안 보였어요/);
+});

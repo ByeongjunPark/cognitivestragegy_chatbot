@@ -235,25 +235,30 @@
   const LV_KID = ['아직 많이 남음', '일부 해냄', '대부분 해냄'];
   function strategyReview(sess) {
     const S = sess || {};
-    const used = (S.strategies || []).slice();
+    // (2026-12 실제 검증) 중간에 방법을 바꾸면 앞 방법의 과업 결과가 돌아보기에서 사라졌다. 과업을 낸 방법은 모두 넣는다.
+    const used = [...new Set([...(S.tasks || []).map(t => t.stratId).filter(Boolean), ...(S.strategies || [])])];
     const per = used.map(id => {
       const evs = (S.tasks || []).filter(t => t.stratId === id).flatMap(t => t.evals || []);
       const last = evs[evs.length - 1] || null;
-      return { id, n: evs.length, levels: evs.map(e => e.level), flow: evs.map(e => LV_KID[e.level] || '-').join(' → '), fix: last && last.missing && last.missing[0] || '' };
+      return { id, n: evs.length, usedN: evs.filter(e => e.strategyUsed !== false).length, levels: evs.map(e => e.level), flow: evs.map(e => LV_KID[e.level] || '-').join(' → '), fix: last && last.missing && last.missing[0] || '' };
     });
     const evAll = (S.tasks || []).flatMap(t => (t.evals || []).map(e => Object.assign({ stratId: t.stratId }, e)));
     const avg = evAll.length ? evAll.reduce((a, e) => a + e.level, 0) / evAll.length / 2 * 100 : null;
     const cnt = {};
     evAll.forEach(e => { if (e.errorType && e.errorType !== '특별한 착오 없음') cnt[e.errorType] = (cnt[e.errorType] || 0) + 1; });
     const err = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || null;
-    const bestUsed = per.slice().sort((a, b) => (b.levels.reduce((x, y) => x + y, 0) / (b.n || 1)) - (a.levels.reduce((x, y) => x + y, 0) / (a.n || 1)))[0];
+    // 원리1·8: '잘 맞는 방법'은 그 방법을 실제로 쓴 과업에서만 말할 수 있다. 실제로 쓴 방법을 먼저 본다.
+    const mean = x => x.levels.reduce((a, y) => a + y, 0) / (x.n || 1);
+    const bestUsed = per.filter(x => x.n).slice().sort((a, b) => ((b.usedN > 0) - (a.usedN > 0)) || (mean(b) - mean(a)))[0] || per[0];
     let rec = null, reason = '', keep = false;
     if (!evAll.length) {
       rec = used[0] || null; keep = !!rec;
       reason = '이번엔 과업을 끝까지 해 본 결과가 없어요. 같은 방법으로 한 번 더 해 보면 맞는지 알 수 있어요.';
     } else if (avg >= 75 || !err) {
       rec = bestUsed ? bestUsed.id : null; keep = true;
-      reason = '과업을 대부분 해냈어요. 나에게 잘 맞는 방법이에요.';
+      reason = bestUsed && bestUsed.n && !bestUsed.usedN
+        ? '답은 대부분 맞았지만 고른 방법은 아직 답에 안 보였어요. 다음엔 이 방법을 실제로 써 보면 나에게 맞는지 알 수 있어요.'
+        : '과업을 대부분 해냈어요. 나에게 잘 맞는 방법이에요.';
     } else if (err === '전략을 쓰지 않고 답만 씀') {
       rec = bestUsed ? bestUsed.id : null; keep = true;
       reason = `${ERR_KID[err]}. 같은 방법을 끝까지 써 보면 효과를 알 수 있어요.`;
