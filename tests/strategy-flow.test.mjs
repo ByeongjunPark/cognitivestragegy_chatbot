@@ -9,7 +9,7 @@ import { CS, ROOT } from './_load.mjs';
 const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const between = (a, b) => { const i = HTML.indexOf(a); assert.ok(i >= 0, a); const j = HTML.indexOf(b, i); assert.ok(j > i, b); return HTML.slice(i, j); };
 const STRATS_SRC = between('const STRATS = [', '\n];') + '\n];';
-const FLOW_SRC = between('function startStrategy(strat, lead){', 'async function checkWithEvaluation(');
+const FLOW_SRC = between('async function startStrategy(strat, lead){', 'async function checkWithEvaluation(');
 
 // index.html의 실제 흐름 함수를 그대로 꺼내 가짜 화면·가짜 AI로 돌린다
 function harness(opts) {
@@ -17,7 +17,9 @@ function harness(opts) {
   const log = [];
   const ctx = {
     CS, console,
-    session: { turns: [], strategies: o.strategies || ['elaboration'], support: o.support || 'mid', ctx: { grade: o.grade || '초등학교 5학년' }, tasks: [] },
+    session: { turns: [], strategies: o.strategies || ['elaboration'], support: o.support || 'mid', ctx: { grade: o.grade || '초등학교 5학년' }, tasks: [], studied: o.studied !== false },
+    effSupport: () => o.support || 'mid',
+    ai(instr, kind, so, opts) { ctx.session.turns.push({ role: 'ai', text: '설명', instr }); log.push('ai:' + (opts && opts.noQuestion ? 'explain' : (kind || ''))); return Promise.resolve(); },
     strategyPickMode: 'initial', pendingStrategyPick: [], busy: false,
     uid: (() => { let n = 0; return () => 'id' + (++n); })(),
     esc: s => String(s), $: () => null,
@@ -36,7 +38,7 @@ function harness(opts) {
   vm.runInContext(STRATS_SRC + `
     function activeStrats(){ return STRATS.filter(x => (session.strategies||[]).includes(x.id)); }
     function currentApplyStrat(){ const list = activeStrats(); if(!list.length) return null; const done = session.stratDone || {}; return list.find(s => !done[s.id]) || list[0]; }
-  ` + FLOW_SRC + ';this.api={startStrategy,pushDecision,onDecision,STRATS,currentApplyStrat};', ctx);
+  ` + FLOW_SRC + ';this.api={startStrategy,startRecallTask,pushDecision,onDecision,STRATS,currentApplyStrat};', ctx);
   ctx.session.turns.push = new Proxy(ctx.session.turns.push, {
     apply(fn, arr, args) { args.forEach(t => { if (t.kind) log.push(t.kind); }); return fn.apply(arr, args); }
   });
@@ -193,4 +195,37 @@ test('index.html 연결: 진단이 자기설명을 받고, 자기평가는 평�
   assert.ok(between('function pushUnderstanding(', 'function onTaskEvaluated(').includes('CS.fadeDecision('));
   assert.ok(!/pushUnderstanding\(\(t\.score-1\)\*25/.test(HTML), '이해도 체크 점수를 이해 신호 평균에 넣지 않는다');
   assert.ok(HTML.includes('session.selfRate = t.score'));
+});
+
+test('첫 과업 앞에 핵심을 짧게 먼저 설명한다(도움 보통·많이), 도움이 조금이면 건너뛴다(원리1)', async () => {
+  let h = harness({ studied: false, support: 'mid' });
+  await h.api.startStrategy(h.api.currentApplyStrat());
+  assert.deepEqual(h.log.slice(0, 3), ['strat-guide', 'ai:explain', 'task:elaboration']);
+  h = harness({ studied: false, support: 'low' });
+  await h.api.startStrategy(h.api.currentApplyStrat());
+  assert.deepEqual(h.log.slice(0, 2), ['strat-guide', 'task:elaboration']);
+});
+
+test('안 보고 떠올려 보기: 읽을 내용 → [가리고 떠올려 쓰기] → 과업 순서', async () => {
+  const { ctx, log, api } = harness({ studied: false, support: 'low', strategies: ['rehearsal'] });
+  await api.startStrategy(api.currentApplyStrat());
+  assert.deepEqual(log.slice(0, 3), ['strat-guide', 'ai:explain', 'recall-ready']); // 도움이 조금이어도 떠올릴 내용은 있어야 한다
+  assert.equal(ctx.session.flow, 'study');
+  assert.ok(!log.some(x => x.startsWith('task:')), '다 읽기 전에는 과업이 나오지 않는다');
+  await api.startRecallTask();
+  assert.equal(log[log.length - 1], 'task:rehearsal');
+  assert.equal(ctx.session.flow, 'attempt');
+  assert.ok(ctx.session.turns.find(t => t.kind === 'recall-ready').answered);
+});
+
+test('index.html 연결: 떠올리기 중 앞 내용 가리기, 도움 줄, 질문 연속 두 번이면 질문 빼기, 저장 뒤 나의 성장', () => {
+  assert.ok(between('async function issueTask(', 'function preJudgeAttempt').includes("spec.recall = { hidden:true"));
+  assert.ok(HTML.includes("el.classList.add('recall-hidden')"));
+  assert.ok(between('function onTaskEvaluated(', 'function evalFeedbackInstr(').includes('CS.COPY.recallCompare'));
+  assert.ok(HTML.includes('id="help-bar"') && HTML.includes("$('#chat-input').value = k==='hint' ? '힌트 주세요' : '답을 알려 주세요'"));
+  assert.ok(CS.isStuck('힌트 주세요'), '힌트 단추는 힌트 사다리로 간다');
+  assert.ok(between('async function ai(instruction', 'const clean = raw =>').length > 0);
+  assert.ok(HTML.includes('noQuestion: !opts.suffix && !passKind && (opts.noQuestion || qStreak2)'));
+  assert.ok(HTML.includes("showGrowthTab('prepost')"));
+  assert.ok(between('async function generateTaskSpec(', 'async function issueTask(').includes("strat.id==='critical' && !learnerClaimSoFar()"));
 });

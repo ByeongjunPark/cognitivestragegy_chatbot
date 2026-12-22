@@ -116,6 +116,7 @@ function finalizeAiText(text, o){
     if(CS.needsWidget(t)){ flag('widget', t); t = CS.splitSentences(t).filter(x=>!CS.needsWidget(x)).join(' '); }
     t = (t ? t + ' ' : '') + o.suffix;
   } else {
+    if(o.noQuestion){ const keep = CS.splitSentences(t).filter(x=>!CS.isQuestion(x)); if(keep.length) t = keep.join(' '); } // 질문이 두 번 이어졌으면 이번엔 질문 없이
     t = CS.keepOneQuestion(t);
     t = CS.dropFiller(t, o.reveal ? cap.sentences+3 : cap.sentences); // (2026-12) 넘치면 빈 맞장구부터 뺀다
     t = CS.capSentences(t, o.reveal ? { sentences: cap.sentences+3, chars: cap.chars*2 } : cap);
@@ -794,7 +795,8 @@ function taskGuideHTML(spec){
   if(!spec || !(spec.frame || spec.example)) return '';
   const sup = typeof effSupport==='function' ? effSupport() : (session && session.support) || 'high';
   if(sup==='low') return '';
-  const frame = spec.frame ? `<div class="tg-row"><b>✍️ 이렇게 써 볼 수 있어요</b><button type="button" class="chip tg-frame" data-v="${esc(spec.frame)}">${esc(spec.frame)}</button><small>누르면 입력칸에 들어가요. ___에 내 생각을 채워요.</small></div>` : '';
+  // (2026-12 어포던스) '표·그림으로 정리하기'는 정리 도구 칸을 채우는 과업이다. 입력칸에 문장을 넣는 틀을 주면 엉뚱한 행동(말로 쓰기)을 이끈다.
+  const frame = spec.frame && spec.stratId!=='organization' ? `<div class="tg-row"><b>✍️ 이렇게 써 볼 수 있어요</b><button type="button" class="chip tg-frame" data-v="${esc(spec.frame)}">${esc(spec.frame)}</button><small>누르면 입력칸에 들어가요. ___에 내 생각을 채워요.</small></div>` : '';
   const ex = sup==='high' && spec.example ? `<div class="tg-row"><b>👀 다른 내용으로 든 보기</b><span class="tg-ex">${esc(spec.example)}</span><small>모양만 참고해요. 오늘 내용의 답은 내가 써요.</small></div>` : '';
   return frame || ex ? `<div class="task-guide">${frame}${ex}</div>` : '';
 }
