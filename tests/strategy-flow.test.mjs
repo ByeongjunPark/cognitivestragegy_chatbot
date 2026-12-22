@@ -270,3 +270,10 @@ test('index.html 연결: 사전 확인 "모르겠어요"는 코드로 0점, 교�
   assert.ok(between('async function gradeDiagItems(', 'function hidePreKeys(').includes('if(CS.isDontKnow(it.a)){ lv = 0;'));
   assert.ok(HTML.includes('CS.quizGateHint(items)') && HTML.includes('g.textContent = CS.quizGateHint(session.prior.items)'));
 });
+
+test('index.html 연결: 이해도 체크가 남아 있으면 다음 길 단추를 잠그고, 범위 판정에 과업 성공 기준·사전 문항 낱말을 넣는다', () => {
+  const fd = between('function flowDecideHTML(t){', 'async function checkWithEvaluation(');
+  assert.ok(fd.includes('const cpWait = !!session.pendingCheckpoint') && fd.includes("cpWait?'disabled':''"));
+  assert.ok(between('function onDecision(id, k){', 'function flowDecideHTML(').includes('session.pendingCheckpoint) return;'));
+  assert.ok(CS.COPY.decideAfterCheckpoint);
+});

@@ -449,7 +449,11 @@ function paintScope(){
 }
 function scopeNudge(text){
   const lastAi = [...session.turns].reverse().find(t=>t.role==='ai' && t.text);
-  const near = CS.contentTokens([lastAi ? lastAi.text : '', session.currentTask ? session.currentTask.task : ''].join(' '));
+  // (2026-12 실제 검증) 초4 과학 떠올리기 과업에 "가뭄이 생겨요. 사람들이 자동차를 많이 타서 그래요"라고 맞게 썼는데 '범위와 다른 이야기'로 떴다.
+  // 성취기준 낱말(기후변화·인간·활동)만 보고, 과업의 성공 기준·사전 확인 문제에 나온 낱말(가뭄 등)은 보지 않아서였다. 둘 다 범위에 넣는다.
+  const spec = session.currentTask;
+  const quiz = ((session.prior||{}).items||[]).map(it=>[it.q, (it.options||[]).join(' ')].join(' ')).join(' ');
+  const near = CS.contentTokens([lastAi ? lastAi.text : '', spec ? spec.task : '', spec ? (spec.criteria||[]).join(' ') : '', spec ? String(spec.content||'') : '', quiz].join(' '));
   const v = CS.scopeVerdict(text, [...(session.scopeWide || session.scope || []), ...near]);
   (session.scopeLog = session.scopeLog||[]).push({ v, at:new Date().toISOString() });
   if(v!=='out') return;

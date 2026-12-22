@@ -6107,7 +6107,7 @@ function pushDecision(spec, ev){
 function onDecision(id, k){
   if(busy) return;
   const t = (session.turns||[]).find(x=>x.id===id && x.kind==='flow-decide');
-  if(!t || t.answered) return;
+  if(!t || t.answered || session.pendingCheckpoint) return;
   t.answered = k;
   (session.flowLog = session.flowLog||[]).push({ at:new Date().toISOString(), taskId:t.taskId, choice:k, recommend:t.recommend }); // 원리3: 학습자가 고른 길 기록
   const strat = STRATS.find(x=>x.id===t.stratId) || currentApplyStrat();
@@ -6139,6 +6139,9 @@ function stratGuideHTML(t){
 }
 function flowDecideHTML(t){
   const recOpt = t.options.find(o=>o.k===t.recommend);
+  // (2026-12 실제 검증) 과업 피드백 뒤 이해도 체크포인트와 '다음엔 어떻게 할까요?' 카드가 한꺼번에 떠, 입력칸은 체크를 먼저 하라는데
+  // 다음 길 단추도 눌러지는 상태였다. 원리9(점검) → 원리2(다음 길 선택) 순서대로, 체크가 끝날 때까지 단추를 잠근다.
+  const cpWait = !!session.pendingCheckpoint;
   if(t.answered){
     const ch = t.options.find(o=>o.k===t.answered);
     return `<div class="meta-score-card">${t.growth?`<div class="msc-note">${esc(t.growth)}</div>`:''}<div class="msc-note">내가 고른 길: ${esc(ch?ch.label:'고쳐서 다시 해 볼래요')}</div></div>`;
@@ -6146,7 +6149,8 @@ function flowDecideHTML(t){
   return `<div class="meta-score-card"><div class="msc-title">다음엔 어떻게 할까요? 내가 골라요</div>
     ${t.growth?`<div class="msc-note">${esc(t.growth)}</div>`:''}
     ${recOpt?`<div class="msc-note">AI 생각: ${esc(t.why)} 그래서 "${esc(recOpt.label)}"을(를) 권해요.</div>`:''}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${t.options.map(o=>`<button type="button" class="btn btn-sm ${o.k===t.recommend?'btn-primary':''} fd-btn" data-id="${t.id}" data-k="${o.k}">${esc(o.label)}</button>`).join('')}</div></div>`;
+    ${cpWait?`<div class="msc-note">${esc(CS.COPY.decideAfterCheckpoint)}</div>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${t.options.map(o=>`<button type="button" class="btn btn-sm ${o.k===t.recommend?'btn-primary':''} fd-btn" data-id="${t.id}" data-k="${o.k}" ${cpWait?'disabled':''}>${esc(o.label)}</button>`).join('')}</div></div>`;
 }
 async function checkWithEvaluation(spec, chatText, extraInstr){
   if(busy) return;
