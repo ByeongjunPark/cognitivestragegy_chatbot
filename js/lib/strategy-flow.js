@@ -136,6 +136,14 @@
   }
 
   CS.quizGateHint = quizGateHint;
+  // 과업이 화면에 없는 글·자료를 가리키는지(큰따옴표로 글을 직접 넣었으면 괜찮다).
+  function refersMissingText(task) {
+    const t = String(task || '');
+    if (/["“][^"”]{20,}["”]/.test(t)) return false;
+    return /(오늘\s*읽은|위\s*글|위의\s*글|앞의\s*글|앞\s*글|읽은\s*글|교과서\s*\d+\s*쪽|위\s*그림|앞의\s*그림)/.test(t);
+  }
+
+  CS.refersMissingText = refersMissingText;
   // (2026-12 실제 solar-pro4 검증) 과업을 건네는 턴이 "그 까닭을 말해 줘서 고마워요. 그럼 이제 다른 방법으로 해 볼게요."로 끝나,
   // 성공 기준 카드만 있고 무엇을 하라는지(과업 문장)가 화면에 없었다. AI 말에 과업이 실제로 들어 있는지 본다.
   function taskStated(text, task) {

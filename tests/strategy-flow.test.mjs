@@ -301,3 +301,9 @@ test('돌아보기 다음 방법: 바꾸기 전 방법도 넣고, 실제로 쓴 
   const only = CS.strategyReview({ strategies: ['critical'], tasks: [{ stratId: 'critical', evals: [{ level: 2, strategyUsed: false, errorType: '특별한 착오 없음', missing: [] }] }] });
   assert.match(only.reason, /아직 답에 안 보였어요/);
 });
+
+test('과업이 화면에 없는 글을 가리키는지 본다(글을 직접 넣으면 괜찮다)', () => {
+  assert.equal(CS.refersMissingText('오늘 읽은 글처럼 짧은 글을 하나 떠올리고, 그 글에서 가장 중요한 내용을 짧게 말해 보세요.'), true);
+  assert.equal(CS.refersMissingText('다음 글에서 중심 내용을 찾아 써 봐요. "우리 학교에는 여러 동아리가 있습니다. 동아리에 들면 학교생활이 즐겁습니다."'), false);
+  assert.equal(CS.refersMissingText('내 경험에서 예를 하나 들어 봐요.'), false);
+});

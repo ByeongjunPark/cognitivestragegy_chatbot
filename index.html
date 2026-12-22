@@ -2220,10 +2220,16 @@ ${strat.id==='critical' && learnerClaimSoFar() && lastLearnerClaim() ? `지금 �
 ${session.ctx.subject==='수학' && (session.tasks||[]).length ? `앞서 낸 과업: ${(session.tasks||[]).slice(-3).map(t=>'"'+t.task+'"').join(', ')} — 이번에는 같은 성취기준 안에서 유형이나 난이도가 다른 문제(예: 계산 → 문장제 → 오류 찾기 → 거꾸로 풀기)로 낸다. 새 문제는 1개만.` : ''}
 ${lastEval ? `직전 시도 진단: 빠진 점=${(lastEval.missing||[]).join(', ')||'없음'}, 착오 유형=${lastEval.errorType||'-'} — 이번 과업은 이 부분을 다시 다룰 수 있게 해라.` : ''}
 부담 규칙(2차 평가): 과업은 한 번에 한 가지만 요구한다. "한 문장으로 쓰고 그 까닭도 써라"처럼 두 가지를 이어서 요구하지 마라. "한 문장으로 쓰세요" 같은 형식 요구 대신 낱말이나 짧은 말로 답해도 성공할 수 있게 하라. ${/수학|과학/.test(String(session.ctx.subject||'')) ? '수학·과학은 식이나 그림(정리 도구)으로 답해도 된다고 과업에 밝혀라.' : ''}
+자료 규칙(2026-12 실제 검증): 학습자 화면에 없는 자료("오늘 읽은 글", "위 글", "교과서 ○쪽", "앞의 그림")를 가리키지 마라. 글·자료가 있어야 할 수 있는 과업이면 2~4문장짜리 짧은 글을 과업 안에 큰따옴표로 직접 넣어라.
 규칙: 과업은 지금까지 대화에서 다룬 실제 내용(아래 대화 이력)을 소재로 하고, 해설의 범위를 벗어나지 마라. 과업은 target에 적은 핵심 개념(해설에 나온 개념)을 이해해야만 해낼 수 있어야 한다 — 장소·상황을 떠올려 묘사하게만 하는 과업은 안 된다. 성공 기준 가운데 적어도 1개는 그 핵심 개념을 바르게 쓰는 것이어야 한다. 과업 1개만, 학생이 한 번의 답으로 해낼 수 있는 크기로. 과업 문장 안에 정답·풀이·계산 결과·"예:" 예시 답을 절대 넣지 마라(학습자가 할 몫이다). 성공 기준은 학습자의 답에서 눈으로 확인할 수 있는 것으로, 각 20자 안팎.
 {"task":"학습자에게 줄 과업(한두 문장, 학년에 맞는 쉬운 말)","target":"이 과업이 다루는 핵심 내용","form":"결과물 형태","criteria":["성공 기준1","성공 기준2","성공 기준3"],"commonErrors":["예상 착오1","예상 착오2"],"frame":"학습자가 답을 쓰기 시작할 문장 틀(빈칸은 ___, 정답 낱말은 넣지 말 것)","example":"오늘 내용과 다른 소재로 같은 형식을 보여 주는 짧은 보기 한 줄(오늘 과업의 답이 되면 안 됨)"}`;
-  const raw = await callLLM(buildMessages(sys, null, 10).concat([{ role:'user', content:'위 조건으로 과업 명세 JSON을 만들어라.' }]), { temperature:0.3 });
-  const j = parseJSON(raw);
+  let raw = await callLLM(buildMessages(sys, null, 10).concat([{ role:'user', content:'위 조건으로 과업 명세 JSON을 만들어라.' }]), { temperature:0.3 });
+  let j = parseJSON(raw);
+  // (2026-12 실제 solar-pro4 검증) 초5 국어에서 "오늘 읽은 글처럼 짧은 글을 떠올리고…"가 나왔는데 화면에는 읽은 글이 없었다. 한 번 다시 만든다.
+  if(j && j.task && CS.refersMissingText(String(j.task))){
+    try{ const j2 = parseJSON(await callLLM(buildMessages(sys, null, 10).concat([{ role:'user', content:'위 조건으로 과업 명세 JSON을 만들어라. (경고: 방금 과업은 화면에 없는 글을 가리켰다. 필요한 짧은 글을 과업 안에 큰따옴표로 직접 넣어라.)' }]), { temperature:0.3 }));
+      if(j2 && j2.task && Array.isArray(j2.criteria) && j2.criteria.length && !CS.refersMissingText(String(j2.task))) j = j2; }catch(e){}
+  }
   if(!j || !j.task || !Array.isArray(j.criteria) || !j.criteria.length) throw new Error('spec shape');
   return { id:uid(), stratId:strat.id, task:CS.softenSentenceDemand(String(j.task)), target:String(j.target||''), form:String(j.form||''),
     criteria:j.criteria.slice(0,4).map(String), commonErrors:(j.commonErrors||[]).slice(0,3).map(String), evals:[], at:new Date().toISOString(),
