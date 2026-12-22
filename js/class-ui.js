@@ -357,7 +357,7 @@ function metaFormHTML(t){
   const judged = items.map((it,i)=>({ it, i })).filter(x=>x.it.conf!=null);
   const monitor = judged.length ? `<div class="mf-row"><label class="field-label"><span class="mf-n">①</span> 이해 점검 — 아는 것 확인 때 내 느낌은 맞았을까요?</label>
     <div class="mf-mon">${judged.map(({it,i})=>{ const graded = it.score!=null, ok = graded && ((+it.conf===1)===(it.score>=50));
-      return `<div class="mf-mon-row ${!graded?'':ok?'ok':'no'}"><span class="mf-mon-n">${i+1}번</span><span>${+it.conf===1?'😀 맞을 것 같았어요':'🤔 잘 모르겠었어요'}</span><span class="mf-mon-arrow">→</span><span>${!graded?'채점 못 했어요':it.score>=50?'맞았어요':'아직이에요'}</span><b>${!graded?'':ok?'✓ 느낌이 맞았어요':'느낌과 달랐어요'}</b></div>`; }).join('')}</div>
+      return `<div class="mf-mon-row ${!graded?'':ok?'ok':'no'}"><span class="mf-mon-n">${i+1}번</span><span>${+it.conf===1?'😀 맞을 것 같았어요':'🤔 잘 모르겠었어요'}</span><span class="mf-mon-arrow">→</span><span>${!graded?'채점 못 했어요':it.score>=100?'맞았어요':it.score>=50?'일부 맞았어요':'아직이에요'}</span><b>${!graded?'':ok?'✓ 느낌이 맞았어요':'느낌과 달랐어요'}</b></div>`; }).join('')}</div>
     <input class="input mf-text" data-k="understand" placeholder="가장 헷갈린 부분을 한 줄로(선택)" value="${esc(f.understandText||'')}" maxlength="120" /></div>` : '';
   const scen = `<div class="mf-row"><label class="field-label"><span class="mf-n">②</span> 방법 알기 — 이럴 땐 어떤 방법이 가장 알맞을까요? <span class="req-tag">하나씩 고르기</span></label>
     ${(t.scen||[]).map(id=>{ const sc = STRAT_SCENARIOS.find(x=>x.id===id), cur = (f.scen||{})[id];
@@ -369,12 +369,23 @@ function metaFormHTML(t){
     <div style="text-align:right;padding:0 16px 16px"><button type="button" class="btn btn-sm btn-primary mf-submit" ${metaFormValid(t)?'':'disabled'}>다 했어요</button></div></div>`;
 }
 async function genConnectOptions(){
-  const raw = await callLLM([
+  // (2026-12 실제 solar-pro4 검증) 초5 국어 '글의 구조' 점검에서 보기가 "중심 생각 / 글의 종류 / 문단"으로 나와 셋 다 오늘 내용과 이어졌다.
+  // 정답이 하나로 정해지지 않으면 원리7 연결 점검이 맞다·아직이다를 가를 수 없다. 관계없는 보기는 다른 영역·과목에서 고르게 하고,
+  // 오늘 내용·바탕 개념과 낱말이 겹치면 한 번 다시 만든다. 그래도 겹치면 보기 없이 한 줄 쓰기로 둔다.
+  const ask = extra => callLLM([
     { role:'system', content:'너는 초중등 교육과정 전문가다. 반드시 순수 JSON만 출력한다.' },
-    { role:'user', content:`학년: ${session.ctx.grade||session.ctx.band}\n과목: ${session.ctx.subject}\n오늘 배울 성취기준: "${session.ctx.std}"\n교육과정 해설: ${session.ctx.concept||'-'}\n${focusText() ? `오늘의 초점: "${focusText()}" — 바탕 개념은 이 초점의 바탕이 되는 것으로 골라라.\n` : ''}이 학생이 이전 학년이나 앞 단원에서 이미 배웠을 개념 가운데, 오늘 내용을 배우는 바탕이 되는 개념 1개(related)와, 이미 배웠지만 오늘 내용과는 거의 관계없는 개념 2개(others)를 골라라. 모두 학생이 아는 쉬운 낱말로 15자 이내로 쓰고, 오늘 성취기준 문장의 낱말을 그대로 옮기지 마라.\n{"related":"...","others":["...","..."]}` }
+    { role:'user', content:`학년: ${session.ctx.grade||session.ctx.band}\n과목: ${session.ctx.subject}\n오늘 배울 성취기준: "${session.ctx.std}"\n교육과정 해설: ${session.ctx.concept||'-'}\n${focusText() ? `오늘의 초점: "${focusText()}" — 바탕 개념은 이 초점의 바탕이 되는 것으로 골라라.\n` : ''}이 학생이 이전 학년이나 앞 단원에서 이미 배웠을 개념 가운데, 오늘 내용을 배우는 바탕이 되는 개념 1개(related)와, 이미 배웠지만 오늘 내용과는 관계없는 개념 2개(others)를 골라라. others는 같은 과목의 전혀 다른 영역이나 다른 과목에서 골라, 오늘 내용과 이어지지 않는 것이 누가 봐도 분명해야 한다(오늘 내용과 같은 영역의 개념은 안 된다). 모두 학생이 아는 쉬운 낱말로 15자 이내로 쓰고, 오늘 성취기준 문장의 낱말을 그대로 옮기지 마라.${extra||''}\n{"related":"...","others":["...","..."]}` }
   ], { temperature:0, json:true });
-  const j = parseJSON(raw) || {};
-  const rel = String(j.related||'').trim(), oth = (Array.isArray(j.others) ? j.others : []).map(x=>String(x).trim()).filter(x=>x && x!==rel).slice(0,2);
+  const near = new Set(CS.contentTokens([session.ctx.std, session.ctx.concept||'', focusText()||''].join(' ')));
+  const tooClose = (x, rel) => { const t = CS.contentTokens(x); const r = new Set(CS.contentTokens(rel)); return t.some(w=>near.has(w) || r.has(w)); };
+  let rel = '', oth = [];
+  for(let attempt=0; attempt<2; attempt++){
+    const j = parseJSON(await ask(attempt ? ' (경고: 방금 고른 관계없는 개념이 오늘 내용이나 바탕 개념과 낱말이 겹쳤다. 전혀 다른 영역에서 다시 골라라.)' : '')) || {};
+    rel = String(j.related||'').trim();
+    oth = (Array.isArray(j.others) ? j.others : []).map(x=>String(x).trim()).filter(x=>x && x!==rel).slice(0,2);
+    if(rel && oth.length===2 && !oth.some(x=>tooClose(x, rel))) break;
+    if(attempt===1){ flag('conn-options', [rel, ...oth].join(' / ')); return { options:null }; }
+  }
   if(!rel || oth.length<2) return { options:null };
   const opts = [rel, ...oth];
   for(let i=opts.length-1;i>0;i--){ const k = Math.floor(Math.random()*(i+1)); [opts[i],opts[k]] = [opts[k],opts[i]]; }
@@ -528,9 +539,11 @@ function lastNextPlanWhy(){
   const prev = (acc.sessions||[]).filter(s=>!s.isSample && s.nextPlan).slice(-1)[0];
   return prev && prev.nextPlanWhy ? prev.nextPlanWhy : '';
 }
-function lastWonder(){
+// (2026-12 실제 검증) 초4 과학을 고른 화면에 중2 사회에서 남긴 "자연재해와 환경문제의 차이는??"이 '지난번에 궁금했던 것'으로 떴다.
+// 과목을 골랐으면 같은 과목에서 남긴 궁금증만 보여 준다(원리4: 목표·교과 맥락).
+function lastWonder(subject){
   const acc = account(); if(!acc) return '';
-  const prev = (acc.sessions||[]).filter(s=>!s.isSample && s.wonder).slice(-1)[0];
+  const prev = (acc.sessions||[]).filter(s=>!s.isSample && s.wonder && (!subject || ((s.ctx||{}).subject===subject))).slice(-1)[0];
   return prev ? prev.wonder : '';
 }
 
@@ -546,8 +559,8 @@ function goalExampleItems(){
 function prevLinkNow(subject){ const acc = typeof account==='function' ? account() : null; return acc ? CS.prevLink(acc.sessions||[], subject) : null; }
 function paintGoalHelpers(){
   const box = $('#st-goal-help'); if(!box) return;
-  const w = lastWonder();
   const subjSel = $('#st-subject') && $('#st-subject').value; const pl = prevLinkNow(subjSel ? (SUBJECT_ALIAS[subjSel]||subjSel) : null);
+  const w = lastWonder(subjSel ? (SUBJECT_ALIAS[subjSel]||subjSel) : null);
   const again = pl && pl.hard && pl.sameSubject ? `지난번에 헷갈린 "${trim(pl.hard, 30)}" 부분을 다시 공부하고 싶어요` : '';
   const ex = goalExampleItems();
   const ta = $('#st-topic'); if(ta) ta.placeholder = CS.goalPlaceholder(ex);
