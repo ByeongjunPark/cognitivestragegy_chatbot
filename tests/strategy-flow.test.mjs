@@ -415,3 +415,34 @@ test('초등 문항의 어려운 말(도해 조직자 등)을 찾아 다시 만�
   assert.ok(HTML.includes("초등학생에게 어려운 말("));
   assert.ok(HTML.includes('교육학 용어(예: 도해 조직자'));
 });
+
+test('사용성 평가(2026-12-23) 반영: 쓰는 틀·모르겠어요·쉬운 말로·처음 안내·다음 버튼 강조', () => {
+  const src = between('function aqPlaceholder(it){', 'function aqDontKnowHTML');
+  const aqPlaceholder = vm.runInNewContext('(' + src.replace(/^function aqPlaceholder/, 'function') + ')', { CS });
+  assert.match(aqPlaceholder({ tag: '설명', q: '왜 그럴까요?' }), /까닭/);
+  assert.match(aqPlaceholder({ tag: '적용', q: '민수의 풀이에서 틀린 부분을 찾아 고치시오.' }), /틀린 곳/);
+  assert.ok(HTML.includes("const AQ_DONTKNOW = '잘 모르겠어요'"));
+  assert.equal(CS.isDontKnow('잘 모르겠어요'), true); // 모른다는 답은 0점(원리6·13 기준선)
+  assert.ok(HTML.includes('data-hb="easier"') && HTML.includes("if(k==='easier')"));
+  assert.ok(HTML.includes("id = 'home-first'"));
+  assert.ok(HTML.includes("bn.classList.toggle('nudge'"));
+});
+
+test('혼자 풀기를 낸 뒤에만 다 맞지 못한 문항에 풀이·비슷한 문제를 둔다(원리13 측정과 섞이지 않게)', () => {
+  const pr = between('function paintReveal(){', 'async function revealExplain(');
+  assert.ok(pr.includes('const miss = it.score!=null && it.score<100'));
+  assert.ok(pr.includes('rv-explain') && pr.includes('rv-retry'));
+  const rr = between('async function revealRetry(set, i){', 'async function revealRetryCheck(');
+  assert.ok(rr.includes('CS.sameItem(it.q'));
+  const ck = between('async function revealRetryCheck(set, i){', 'function renderResidualResult(){');
+  assert.ok(!/session\.(prior|residual)\.(diagScore|score)\s*=/.test(ck)); // 측정 점수는 건드리지 않음
+  assert.ok(HTML.includes('paintReveal();'));
+});
+
+test('대기시간: 인사하는 동안 문항을 미리 만들고, 기다리는 안내를 보인다', () => {
+  assert.ok(between('async function advancePrep(){', 'async function prepNext(').includes("_preQuizPrefetch = { s: me, p: generateDiagItems('pre') }"));
+  assert.ok(HTML.includes('_preQuizPrefetch.s===session'));
+  const ld = fs.readFileSync(new URL('../js/loading.js', import.meta.url), 'utf8');
+  assert.ok(ld.includes("document.getElementById('pending')") && ld.includes('[data-wait]'));
+  assert.ok(HTML.includes('data-wait="quiz"'));
+});

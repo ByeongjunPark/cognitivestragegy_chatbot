@@ -366,6 +366,7 @@
   .loading{display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:13px}
   .loading i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:blink 1s infinite}
   .loading i:nth-child(2){animation-delay:.15s}.loading i:nth-child(3){animation-delay:.3s}
+  .wait-msg{display:block;margin-top:6px;font-size:12.5px;color:var(--muted)}
   @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
   .modal-scrim{position:fixed;inset:0;background:rgba(16,24,40,.4);display:none;place-items:center;padding:20px;z-index:50}
   .modal-scrim.open{display:grid}
@@ -417,6 +418,9 @@
   /* ===== 다음으로 넘어가기: 눈에 잘 띄는 버튼 ===== */
   .prep-next-btn{width:100%;display:flex;align-items:center;gap:13px;text-align:left;background:var(--accent-wash);border:1.5px solid #a9e2c6;border-radius:14px;padding:13px 16px;transition:.15s}
   .prep-next-btn:hover{background:#d9f3e7;border-color:var(--accent)}
+  .prep-next-btn.nudge{animation:pnNudge 1.1s ease-in-out 3}
+  @keyframes pnNudge{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}50%{box-shadow:0 0 0 6px rgba(16,185,129,.35)}}
+  @media (prefers-reduced-motion: reduce){.prep-next-btn.nudge{animation:none;outline:2px solid var(--accent)}}
   .prep-next-btn .pn-ic{font-size:23px;flex:none}
   .prep-next-btn .pn-text{flex:1;min-width:0}
   .prep-next-btn .pn-text b{display:block;font-size:13.5px;font-weight:800;color:var(--accent-ink)}
@@ -1050,6 +1054,8 @@
 
   /* ===== (개선) 홈·돌아보기 간소화 ===== */
   #home-summary-line{display:none}
+  #home-first{margin:10px 0 0;font-size:14px}#home-first .first-steps{margin:6px 0 0 18px;padding:0}#home-first .first-steps li{margin:2px 0}
+  @media(max-width:700px){#home-first .first-steps li b{white-space:nowrap}}
   [data-screen="home"] .todo-line{display:none!important}
   [data-screen="home"] .widget:not(.glance) .widget-head small{display:none}
   .gl-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:6px}
@@ -1115,6 +1121,7 @@
   .sd-chat-list .sd-turn .r{font-size:11px;font-weight:800;color:var(--muted);margin-bottom:2px}
   .aq-conf{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--ink-2)}
   .aq-conf > span{font-weight:700;margin-right:4px}
+  .aq-dk{margin-top:6px;font-size:12.5px}
   .mf-n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;align-items:center;justify-content:center;font-size:12px;margin-right:4px}
   .mf-mon{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
   .mf-mon-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;background:var(--surface-2);border-radius:10px;padding:7px 10px}
@@ -1585,6 +1592,7 @@
         <div class="help-bar" id="help-bar" hidden>
           <button type="button" class="hb" data-hb="hint">💡 힌트 주세요</button>
           <button type="button" class="hb" data-hb="example">👀 예시 보여 주세요</button>
+          <button type="button" class="hb" data-hb="easier">🔤 쉬운 말로</button>
           <button type="button" class="hb" data-hb="answer">✅ 답 확인하기</button>
         </div>
         <div class="quick-actions" id="quick-actions" hidden></div>
@@ -3087,6 +3095,13 @@ function renderHome(){
   $('#home-summary-line').textContent = S.length
     ? `끝낸 공부 ${S.length}번 · 내가 보낸 말 ${turns}번 · 가장 많이 쓴 방법 ${topStrat?topStrat.label:'-'}`
     : '아직 끝낸 공부가 없어요. 새 공부를 시작해 볼까요?';
+  // (2026-12-23 학생 사용성 평가: "로그인 후 무엇을 해야 할지 모름", 시작 방법 안내 요청 — 초등 OP1 2.47, 중등 OP1 3.17 최저)
+  // 끝낸 공부도 하던 공부도 없을 때만 시작 순서를 세 줄로 보여 준다. 한 번이라도 끝내면 사라진다.
+  { let fg = $('#home-first'); const acc = account();
+    const show = !S.length && !(acc && acc.draft && acc.draft.session);
+    if(!fg){ fg = document.createElement('div'); fg.id = 'home-first'; fg.className = 'callout info'; $('.home-head').insertAdjacentElement('afterend', fg); }
+    fg.hidden = !show;
+    if(show) fg.innerHTML = `<b>처음이면 이렇게 해요</b><ol class="first-steps"><li>위의 <b>[새 공부 시작하기]</b>를 눌러요.</li><li>학년·과목과 오늘 공부하고 싶은 것을 골라요.</li><li>AI와 공부한 뒤, 돌아보기와 혼자 풀어보기로 마무리해요.</li></ol>`; }
 }
 // 요청사항(7번째 피드백) 4: 위 위젯들(방법 빈도·과목별 점수·주도성·AI 도움 변화·잔여물 비교)을
 // 따로따로 보여주기만 하던 것을, 누르면 한 번만 LLM을 불러 종합해서 짚어주는 짧은 코칭으로
@@ -3915,6 +3930,10 @@ function paintPhase(){
   const inPrepDialog = session.phase==='prep' && session.prepStep==='meta' && (session.meta.step||0) >= SCAFFOLD_ORDER.length;
   const bn = $('#btn-prep-next');
   bn.hidden = !inPrepDialog;
+  // (2026-12-23 학생 사용성 평가 "답을 써도 다음으로 넘어가지 않음") 다음 단계는 학생이 직접 넘기는데(원리2), 버튼을 못 보고 계속 쓰는 일이 있었다.
+  // 버튼이 떠 있는 동안 학생이 말을 보내면 버튼을 몇 번 반짝여 어디를 누르면 되는지 보이게 한다.
+  { const lastT = (session.turns||[])[session.turns.length-1];
+    bn.classList.toggle('nudge', inPrepDialog && !!lastT && lastT.role==='me'); }
   $('#pn-title').textContent = '스스로 점검을 마쳤어요';
   $('#pn-desc').textContent = '더 이야기해도 좋아요. 준비됐으면 눌러서 다음(방법 고르기)으로 가요 — 넘어갈 때는 직접 정해요.';
   $('#btn-stuck').hidden = session.phase!=='explore' || !session.cycleStarted;
@@ -4173,7 +4192,7 @@ function renderStream(){
             <div class="msc-note msc-foot">이 점수는 나중에 "혼자 풀어보기" 점수와 비교해서 얼마나 늘었는지 보는 데 쓰이고, 잠시 뒤 공부 방법을 고를 때도 참고가 돼요.</div>
           </div></div>`);
         } else if(!items.length){
-          box.insertAdjacentHTML('beforeend', `<div class="msg note"><div class="bubble">문항을 만드는 중…</div></div>`);
+          box.insertAdjacentHTML('beforeend', `<div class="msg note" data-wait="quiz"><div class="bubble">문항을 만드는 중…</div></div>`);
         } else {
           box.insertAdjacentHTML('beforeend', `<div class="msg note"><div class="paper">
             <div class="tab">아는 것 확인하기 — 시험이 아니에요, 아는 만큼만 편하게 적어요</div>
@@ -4909,6 +4928,12 @@ async function advancePrep(){
   pushNote('시작하기 전에! 이름·학교·전화번호·주소·사진처럼 나를 알아볼 수 있는 정보는 채팅 창에 쓰지 말아 주세요. 혹시 쓰면 자동으로 가려져요.');
   // (개선) 원리8: 내용의 성격(사실/개념/절차/인과/해석)을 미리 판별해 둔다(전략 추천·과업 설계에 사용).
   classifyKnowledge();
+  // (2026-12-23 학생 사용성 평가: 응답 대기시간 OP4 최저 — 초등 2.40) 인사를 만드는 동안 '아는 것 확인' 문항을 미리 만들기 시작한다.
+  // 문항 내용·검사는 그대로이고 시작 시각만 앞당긴다. 지난 공부의 어려웠던 점(prevLink)은 문항에 쓰이므로 먼저 계산해 둔다.
+  { const acc = account();
+    const pl = acc ? CS.prevLink((acc.sessions||[]).filter(x=>x.id!==session.id), session.ctx.subject) : null;
+    if(pl && (pl.promise || (pl.sameSubject && (pl.hard || pl.journal)))) session.prevLink = pl;
+    const me = session; _preQuizPrefetch = { s: me, p: generateDiagItems('pre') }; _preQuizPrefetch.p.catch(()=>{}); }
   const g = session.goal ? `학습자는 오늘 "${session.goal}"을(를) 공부하고 싶다고 이미 적었다.` : '';
   await ai(`너는 초·중·고 학생과 함께 공부하는 학습 도우미다. 부드러운 해요체로 인사하고, 오늘 배울 내용 "${session.ctx.std}"를 초등학생도 알아들을 만큼 쉬운 한 문장으로 풀어 말해줘. ${g} 그다음 이제 지금 얼마나 알고 있는지 짧게 확인해볼 거라고 한 문장으로 안내해(질문은 하지 말고, 문항이 곧 화면에 뜬다는 것도 말하지 마라). 질문 없이 안내만 1~2문장.`);
   // (WP1-1-⑤) 시작 화면에서 정한 역할 나누기가 대화에 실제로 반영됨을 한 줄로 보여 준다
@@ -5053,7 +5078,11 @@ ${shape}`;
         if(hw.length) leaks.push({ from:k, to:k, kind:'form', token:`${k+1}번에 초등학생에게 어려운 말(${CS.hardWordHint(hw, session.ctx.grade||session.ctx.band)}) — 쉬운 말로` }); });
     }
     // (실제 검증) 오류 찾기 문항에 정작 틀린 곳이 없었다(맞는 설명을 두고 "틀린 부분을 고치시오") → 한 번 따져 보고, 없으면 다시 만든다(원리5 과업 타당성)
-    for(const [k, it] of items.entries()){
+    // (2026-12-23 학생 사용성 평가 "같은 질문·비슷한 서술형 문항 반복") 한 세트 안에서 서로 거의 같은 문항이 있으면 다시 만든다
+    items.forEach((it,k)=>{ const d = items.findIndex((o,m)=>m<k && CS.sameItem(o.q, it.q));
+      if(d>=0) leaks.push({ from:k, to:k, kind:'form', token:`${k+1}번이 ${d+1}번과 거의 같은 문항("${trim(it.q,30)}") — 묻는 것을 바꿀 것` }); });
+    // (대기시간) 이미 다시 만들 까닭이 있으면 오류 찾기 확인 호출은 건너뛴다(어차피 새로 만든 세트를 다시 확인함)
+    for(const [k, it] of (leaks.length ? [] : items.entries())){
       if(it.type!=='text' || !CS.isErrorFindItem(it.q)) continue;
       try{
         const vr = parseJSON(await callLLM([
@@ -5143,13 +5172,15 @@ function diagSubScores(items){
   return { activate: avg([...by('기억'), ...by('예시')]), understand: avg(by('설명')), apply: avg(by('적용')) };
 }
 function meanScore(items){ const v = items.map(it=>it.score).filter(x=>x!=null); return v.length ? Math.round(v.reduce((a,b)=>a+b,0)/v.length) : null; }
+let _preQuizPrefetch = null;
 async function startActivationQuiz(){
   session.prepStep = 'activate'; session.pendingActivation = true; paintPhase();
   const turnId = uid();
   session.turns.push({ id:turnId, role:'note', kind:'activate-quiz', answered:false });
   renderStream(); syncComposeLock();
   try{
-    session.prior.items = await generateDiagItems('pre');
+    const pf = _preQuizPrefetch && _preQuizPrefetch.s===session ? _preQuizPrefetch.p : null; _preQuizPrefetch = null;
+    session.prior.items = await (pf || generateDiagItems('pre'));
   }catch(e){
     session.prior.items = [
       { id:'a0', tag:'기억', type:'text', options:null, q:`"${trim(session.ctx.std,30)}"과 관련해서 지금 알고 있는 걸 편하게 떠올려 써 보세요.`, a:'', score:null, correct:null, note:'' },
@@ -5166,15 +5197,24 @@ function aqConfHTML(it, i){
   return `<div class="aq-conf" data-i="${i}"><span>이 답, 맞을 것 같아요?</span><button type="button" class="chip ${it.conf===1?'is-selected':''}" data-i="${i}" data-conf="1">😀 맞을 것 같아요</button><button type="button" class="chip ${it.conf===0?'is-selected':''}" data-i="${i}" data-conf="0">🤔 잘 모르겠어요</button></div>`;
 }
 function aqFieldHTML(it, i){ const sym = session.ctx.subject==='수학' && it.type!=='mcq' ? mathPaletteFor(`.aq-a[data-i="${i}"]`) : ''; return aqFieldBody(it, i).replace(/<\/div>\s*$/, sym + aqConfHTML(it, i) + '</div>'); }
+// (2026-12-23 학생 사용성 평가: "쓰는 방법", "어떤 식으로 써야 할지 모르겠음", 같은 질문 반복) 서술형 칸에 쓰는 틀만 보여 주고(내용·답은 주지 않음),
+// 모르는 문항은 [잘 모르겠어요]로 바로 넘길 수 있게 한다. 모른다는 답은 0점으로 남아 원리6·13 기준선과 원리7 느낌 점검에 그대로 쓰인다.
+const AQ_DONTKNOW = '잘 모르겠어요';
+function aqPlaceholder(it){
+  if(it.tag==='설명') return '쓰는 틀: "~이기 때문에 ~예요."처럼 까닭을 넣어 한두 문장으로 써요.';
+  if(it.tag==='적용') return CS.isErrorFindItem(it.q) ? '쓰는 틀: "틀린 곳은 ~예요. 바르게 고치면 ~예요."' : '쓰는 틀: "~예요. 왜냐하면 ~"처럼 내 생각과 까닭을 써요.';
+  return '아는 만큼 한두 문장으로 써요.';
+}
+function aqDontKnowHTML(it, i){ return `<button type="button" class="chip aq-dk ${it.a===AQ_DONTKNOW?'is-selected':''}" data-i="${i}">🙈 ${AQ_DONTKNOW}</button>`; }
 function aqFieldBody(it, i){
   if(it.type==='mcq' && Array.isArray(it.options)){
     return `<div><label class="field-label">${i+1}. ${esc(it.q)}</label>
       <div class="choices aq-mcq" data-i="${i}" style="grid-template-columns:1fr 1fr">
         ${it.options.map(op=>`<button type="button" class="choice ${it.a===op?'is-selected':''}" data-i="${i}" data-opt="${esc(op)}">${esc(op)}</button>`).join('')}
-      </div>
+      </div>${aqDontKnowHTML(it, i)}
     </div>`;
   }
-  return `<div><label class="field-label">${i+1}. ${esc(it.q)}</label><textarea class="textarea aq-a" aria-label="${i+1}번 답: ${esc(it.q)}" data-i="${i}" rows="2">${esc(it.a)}</textarea></div>`;
+  return `<div><label class="field-label">${i+1}. ${esc(it.q)}</label><textarea class="textarea aq-a" aria-label="${i+1}번 답: ${esc(it.q)}" data-i="${i}" rows="2" placeholder="${esc(aqPlaceholder(it))}">${esc(it.a)}</textarea>${aqDontKnowHTML(it, i)}</div>`;
 }
 async function gradeActivationQuiz(){
   try{
@@ -6493,7 +6533,7 @@ function practisedStrats(){
 }
 async function startResidual(){
   session.residual.started = true; enterResidual();
-  $('#res-items').innerHTML = `<p class="hint">문제를 만드는 중…</p>`;
+  $('#res-items').innerHTML = `<p class="hint" data-wait="quiz">문제를 만드는 중…</p>`;
   const usedStrats = practisedStrats();
   // (개선) 원리13: 사후 문항을 사전 문항과 같은 유형·난이도의 "평행 문항"으로 내서 전후 비교가 의미
   // 있게 한다(예전엔 사전=기억·예시·설명·적용, 사후=근접·원거리 전이로 구인이 달랐다).
@@ -6538,7 +6578,7 @@ function resAnswerFieldHTML(it, i, ansStrat){
       </div>
     </div>`;
   }
-  return `<div><label class="field-label">내 풀이 / 답</label><textarea class="textarea res-a" aria-label="${i+1}번 풀이와 답" data-i="${i}">${esc(it.a)}</textarea></div>`;
+  return `<div><label class="field-label">내 풀이 / 답</label><textarea class="textarea res-a" aria-label="${i+1}번 풀이와 답" data-i="${i}" placeholder="${esc(aqPlaceholder(it))}">${esc(it.a)}</textarea></div>`;
 }
 function renderResidualQuiz(){
   $('#res-items').innerHTML = (session.ctx.subject==='수학' ? `<div class="quick-actions res-math" aria-label="수식 기호">${mathPaletteHTML()}</div>` : '') + session.residual.items.map((it,i)=>{
@@ -6614,6 +6654,74 @@ async function submitResidual(){
   $('#res-submit').textContent='내고 공부 전·후 비교 보기';
   enterResidual();
 }
+// 공부 전·혼자 풀기 문항의 정답·채점 근거 공개(WP1-6, 혼자 풀기를 낸 뒤) + 다 맞지 못한 문항의 풀이·비슷한 문제(사용성 평가 2026-12-23)
+function revealItem(set, i){ return set==='pre' ? (session.prior.items||[])[i] : (session.residual.items||[])[i]; }
+function paintReveal(){
+  const rv = $('#res-reveal'); if(!rv) return;
+  const wasOpen = rv.open;
+  const line = (it,i,p,set)=>{
+    const miss = it.score!=null && it.score<100;
+    const r = it.retry;
+    const retryHTML = !r ? '' : r.loading ? '<p class="hint" data-wait="quiz">비슷한 문제를 만드는 중…</p>' : r.failed ? '<p class="hint">지금은 문제를 못 만들었어요. 잠시 뒤 다시 눌러 주세요.</p>' : `<div class="rv-retry-box">
+        <div style="font-size:13px"><b>비슷한 문제:</b> ${esc(r.q)}</div>
+        ${r.type==='mcq' ? `<div class="choices" style="grid-template-columns:1fr 1fr;margin-top:6px">${r.options.map(op=>`<button type="button" class="choice rv-opt ${r.a===op?'is-selected':''}" data-set="${set}" data-i="${i}" data-opt="${esc(op)}" ${r.done?'disabled':''}>${esc(op)}</button>`).join('')}</div>`
+          : `<textarea class="textarea rv-a" data-set="${set}" data-i="${i}" rows="2" placeholder="${esc(aqPlaceholder({ tag:it.tag, q:r.q }))}" ${r.done?'disabled':''}>${esc(r.a||'')}</textarea>${r.done?'':`<button type="button" class="btn btn-sm rv-check" data-set="${set}" data-i="${i}" style="margin-top:6px">확인하기</button>`}`}
+        ${r.done ? `<p class="hint" style="margin-top:6px"><b>${r.score===100?'맞았어요.':r.score===50?'일부 맞았어요.':r.score===0?'아직이에요.':'확인했어요.'}</b> ${esc(r.note||'')}</p>` : ''}
+      </div>`;
+    return `<div class="box" style="padding:8px 12px"><div class="hint">${p} ${i+1}. ${esc(it.tag)}</div><div style="font-size:13px">${esc(it.q)}</div><div class="hint" style="margin-top:4px"><b>내 답:</b> ${esc(it.a||'-')}</div>${it.e?`<div class="hint"><b>내가 쓴 풀이 근거:</b> ${esc(it.e)}</div>`:''}<div class="hint"><b>${it.key?'정답':'채점 근거'}:</b> ${esc(it.key ? it.key : (it.revealNote||it.note||'-'))}</div>
+      ${miss ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn btn-sm btn-ghost rv-explain" data-set="${set}" data-i="${i}" ${it.explainLoading?'disabled':''}>${it.explainLoading?'풀이를 만드는 중…':'왜 그런지 풀이 보기'}</button>${r && !r.failed ? '' : `<button type="button" class="btn btn-sm btn-ghost rv-retry" data-set="${set}" data-i="${i}">비슷한 문제 풀어 보기</button>`}</div>` : ''}
+      ${it.explainText ? `<div class="explain-box" style="margin-top:6px">${esc(it.explainText)}</div>` : ''}
+      ${retryHTML}</div>`;
+  };
+  rv.innerHTML = `<summary>정답과 풀이 보기 (이제 볼 수 있어요)</summary><div class="stack" style="gap:6px;margin-top:8px">${(session.prior.items||[]).map((it,i)=>line(it,i,'공부 전','pre')).join('')}${(session.residual.items||[]).map((it,i)=>line(it,i,'혼자 풀기','post')).join('')}</div>`;
+  rv.open = wasOpen || (session.prior.items||[]).concat(session.residual.items||[]).some(it=>it.explainText || it.retry);
+}
+async function revealExplain(set, i){
+  const it = revealItem(set, i); if(!it || it.explainLoading) return;
+  it.explainLoading = true; paintReveal();
+  try{
+    const g = session.ctx.grade||session.ctx.band;
+    const ans = it.key ? `정답: "${it.key}"` : `만점 기준: ${(it.rubric&&it.rubric.full)||it.revealNote||'-'}`;
+    const raw = await callLLM([
+      { role:'system', content:`너는 ${g} 학생을 돕는 선생님이다. ${CS.styleRule(g)}` },
+      { role:'user', content:`문항: "${it.q}"\n${ans}\n학생 답: "${it.a||'(빈칸)'}"\n${session.ctx.concept ? '교육과정 해설(이 범위 안에서만): ' + session.ctx.concept + '\n' : ''}이 문항의 풀이를 3문장 이내로 써라. 바른 답이 왜 맞는지 까닭을 먼저 말하고, 학생 답에서 빠졌거나 헷갈린 점을 하나만 짚어라. 학생을 탓하지 말고, 새 질문으로 끝내지 마라.` }
+    ], { temperature:0.3 });
+    it.explainText = CS.easySwap(String(raw||'').trim(), g).slice(0, 400) || '지금은 풀이를 못 만들었어요.';
+  }catch(e){ it.explainText = '지금은 풀이를 못 만들었어요. 잠시 뒤 다시 눌러 주세요.'; }
+  it.explainLoading = false; paintReveal();
+}
+async function revealRetry(set, i){
+  const it = revealItem(set, i); if(!it || (it.retry && it.retry.loading)) return;
+  it.retry = { loading:true }; paintReveal();
+  try{
+    const mcq = it.type==='mcq';
+    const shape = mcq ? '{"q":"...","options":["...","...","...","..."],"answer":0}' : '{"q":"...","rubric":{"full":"...","partial":"..."}}';
+    const raw = await callLLM([
+      { role:'system', content:'너는 교육과정 성취기준 기반 문항 출제자다. 반드시 순수 JSON만 출력한다.' },
+      { role:'user', content:`성취기준: "${session.ctx.std}" (${session.ctx.grade||session.ctx.band} · ${session.ctx.subject})\n교육과정 해설: ${session.ctx.concept||'-'}\n아래 문항과 같은 유형(${it.tag})·같은 난이도로, 소재(예·숫자·상황)만 바꾼 연습 문항 1개를 만들어라. ${mcq ? '4지선다, 정답은 1개.' : '자기 말로 쓰는 서술형, rubric에 채점 기준.'} ${CS.styleRule(session.ctx.grade||session.ctx.band)}\n원래 문항: "${it.q}"\n${shape}` }
+    ], { temperature:0.6, json:true });
+    const j = parseJSON(raw) || {};
+    if(!j.q || CS.sameItem(it.q, String(j.q))) throw new Error('same');
+    if(mcq){
+      if(!Array.isArray(j.options) || j.options.length<2 || !Number.isInteger(j.answer) || j.answer<0 || j.answer>=j.options.length) throw new Error('shape');
+      const sh = shuffleWithAnswer(j.options.map(String), j.answer);
+      it.retry = { q:String(j.q), type:'mcq', options:sh.options, key:sh.key, a:'' };
+    } else {
+      it.retry = { q:String(j.q), type:'text', rubric:{ full:String((j.rubric||{}).full||''), partial:String((j.rubric||{}).partial||'') }, a:'' };
+    }
+  }catch(e){ it.retry = { failed:true }; }
+  paintReveal();
+}
+async function revealRetryCheck(set, i){
+  const it = revealItem(set, i); const r = it && it.retry; if(!r || r.done || r.checking) return;
+  if(r.type==='mcq'){ if(!r.a) return; r.score = r.a===r.key ? 100 : 0; r.note = r.score===100 ? '' : `정답은 "${r.key}"예요.`; r.done = true; paintReveal(); return; }
+  if(!String(r.a||'').trim()) return;
+  r.checking = true;
+  const tmp = [{ id:'x0', tag:it.tag, type:'text', q:r.q, rubric:r.rubric, a:String(r.a).trim(), score:null, correct:null, note:'' }];
+  try{ await gradeDiagItems(tmp); r.score = tmp[0].score; r.note = tmp[0].note + (tmp[0].score<100 && r.rubric.full ? ` 꼭 들어갈 것: ${r.rubric.full}` : ''); }
+  catch(e){ r.score = null; r.note = '지금은 자동 확인을 못 했어요.'; }
+  r.checking = false; r.done = true; paintReveal();
+}
 function renderResidualResult(){
   const ev = session.residual.result; if(!ev) return;
   paintProcessBar();
@@ -6664,8 +6772,9 @@ function renderResidualResult(){
     }
   }
   // (WP1-6) 이제 공개: 공부 전·혼자 풀기 문항의 정답과 채점 근거
-  { const rv = $('#res-reveal'); if(rv){ const line = (it,i,p)=>`<div class="box" style="padding:8px 12px"><div class="hint">${p} ${i+1}. ${esc(it.tag)}</div><div style="font-size:13px">${esc(it.q)}</div><div class="hint" style="margin-top:4px"><b>내 답:</b> ${esc(it.a||'-')}</div>${it.e?`<div class="hint"><b>내가 쓴 풀이 근거:</b> ${esc(it.e)}</div>`:''}<div class="hint"><b>${it.key?'정답':'채점 근거'}:</b> ${esc(it.key ? it.key : (it.revealNote||it.note||'-'))}</div></div>`;
-    rv.innerHTML = `<summary>정답과 풀이 보기 (이제 볼 수 있어요)</summary><div class="stack" style="gap:6px;margin-top:8px">${(session.prior.items||[]).map((it,i)=>line(it,i,'공부 전')).join('')}${(session.residual.items||[]).map((it,i)=>line(it,i,'혼자 풀기')).join('')}</div>`; } }
+  // (2026-12-23 학생 사용성 평가 "틀린 문제 해설·다시 풀기·유사 문제") 혼자 풀기(원리13 측정)를 낸 뒤에만, 다 맞지 못한 문항에
+  // [풀이 보기]와 [비슷한 문제 풀어 보기]를 둔다. 사후 측정이 끝난 뒤라 기준선·비교 점수에는 섞이지 않고, 둘 다 학생이 고를 때만 연다(원리2).
+  paintReveal();
   $$('#res-judge .choice').forEach(b=> b.classList.toggle('is-selected', b.dataset.v===session.residual.judge));
   $('#res-comment').hidden = !(session.residual.judge==='comment' || session.residual.judge==='hold'); // 안내문대로 '잘 모르겠어요'도 이유 칸을 연다
   $('#res-comment').value = session.residual.comment||'';
@@ -6870,6 +6979,15 @@ function init(){
     const b = e.target.closest('[data-hb]'); if(!b || busy || !session || session.phase!=='explore') return;
     const k = b.dataset.hb;
     (session.helpRequests = session.helpRequests||[]).push({ kind:'bar-'+k, at:new Date().toISOString(), aiTurn:aiTurnCount(), task: session.currentTask ? session.currentTask.id : null });
+    // (2026-12-23 학생 사용성 평가: 초등 "설명이 어렵고", "질문이 어렵다") 바로 앞 AI 말을 학생이 고를 때만 더 쉬운 말로 다시 해 준다.
+    // 새 단서·답은 더하지 않으므로 힌트 사다리(원리1)와 따로 두고, 고른 기록만 남긴다(원리2 학습자 선택).
+    if(k==='easier'){
+      const lastAi = [...session.turns].reverse().find(t=>t.role==='ai' && t.text);
+      if(!lastAi) return;
+      pushMe('쉬운 말로 다시 말해 주세요.', false, 'button');
+      directReply(`바로 앞에서 AI가 한 말: "${String(lastAi.text).slice(0,400)}"\n이 말을 학생이 알아듣게 더 쉬운 낱말과 짧은 문장으로 다시 말하라. 필요하면 집·학교에서 볼 수 있는 예 하나를 들어도 된다. 새 단서·풀이·정답은 더하지 말고 뜻만 그대로 옮겨라. 3문장 이내.`, { keepLast:true });
+      return;
+    }
     if(k==='example'){
       markHintUsed(0);
       pushMe('예시 하나 보여 주세요.', false, 'button');
@@ -7090,6 +7208,8 @@ function init(){
     }
     const aqConf = e.target.closest('.aq-conf [data-conf]');
     if(aqConf){ const i = +aqConf.dataset.i; if(session.prior.items[i]) session.prior.items[i].conf = +aqConf.dataset.conf; renderStream(); return; }
+    const aqDk = e.target.closest('.aq-dk');
+    if(aqDk){ const it = session.prior.items[+aqDk.dataset.i]; if(it){ const on = it.a===AQ_DONTKNOW; it.a = on ? '' : AQ_DONTKNOW; if(!on) it.conf = 0; } renderStream(); return; }
     const aqOpt = e.target.closest('.aq-mcq .choice');
     if(aqOpt){
       const i = +aqOpt.dataset.i;
@@ -7409,6 +7529,18 @@ function init(){
   $('#stream').addEventListener('click', e=>{ if(e.target.closest('.aq-gate')){ const el = [...document.querySelectorAll('.aq-a')].find(x=>!x.value.trim()) || document.querySelector('.aq-mcq'); if(el) el.scrollIntoView({behavior:'smooth', block:'center'}); } });
   $('#gs-source').addEventListener('click', ()=>{ if(session) modalHTML('AI가 참고하는 근거 자료', sourceHTML()); });
   $('#res-start').addEventListener('click', startResidual);
+  $('#res-reveal').addEventListener('click', e=>{
+    const b = e.target.closest('[data-set][data-i]'); if(!b || !session) return;
+    const set = b.dataset.set, i = +b.dataset.i;
+    if(b.classList.contains('rv-explain')) return revealExplain(set, i);
+    if(b.classList.contains('rv-retry')) return revealRetry(set, i);
+    if(b.classList.contains('rv-check')) return revealRetryCheck(set, i);
+    if(b.classList.contains('rv-opt')){ const r = (revealItem(set, i)||{}).retry; if(r && !r.done){ r.a = b.dataset.opt; revealRetryCheck(set, i); } }
+  });
+  $('#res-reveal').addEventListener('input', e=>{
+    const a = e.target.closest('.rv-a'); if(!a || !session) return;
+    const r = (revealItem(a.dataset.set, +a.dataset.i)||{}).retry; if(r && !r.done) r.a = a.value;
+  });
   $('#res-items').addEventListener('click', e=>{
     const op = e.target.closest('.res-mcq .choice'); if(!op) return;
     const i = +op.dataset.i; if(!session.residual.items[i]) return;
