@@ -121,3 +121,13 @@ test('WP3-4 풀이 단계 파싱', () => {
   assert.deepEqual(CS.parseSteps('1단계: 2/3=8/12 / 2단계: 1/4=3/12 / 3단계: 11/12'), ['2/3=8/12', '1/4=3/12', '11/12']);
   assert.deepEqual(CS.parseSteps('그냥 답은 11/12'), []);
 });
+
+test('오늘 탐구 범위 패널은 잘린 낱말 조각이 아니라 문장에 실제로 있는 핵심 개념만 보인다', () => {
+  const src = '일상생활에서 접하는 사례를 통해 법의 의미와 특징, 목적을 도출한다. 법의 의미와 특징을 설명할 수 있게 되고 싶어요';
+  assert.deepEqual(CS.scopeKeyTerms(['법의 의미', '법의 특징', '목적', '도출한다', '통해', '정의의 여신', '법의 의미'], src), ['법의 의미', '법의 특징', '목적']);
+  assert.deepEqual(CS.scopeKeyTerms(null, src), []);
+  assert.ok(!CS.contentTokens(src).some(w => ['통해', '접하', '도출한다'].includes(w)));
+  const ui = fs.readFileSync(new URL('../js/class-ui.js', import.meta.url), 'utf8');
+  const paint = ui.slice(ui.indexOf('function paintScope(){'), ui.indexOf('function scopeNudge('));
+  assert.ok(paint.includes('session.scopeShow') && !paint.includes('session.scope||'));
+});

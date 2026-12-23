@@ -255,7 +255,7 @@
   /* ---------- 낱말 처리·정답 단서 노출 (WP1-6) ---------- */
   function tokenizeKo(s) { return (String(s || '').toLowerCase().match(/[가-힣a-zA-Z0-9]{2,}/g) || []); }
   const PARTICLE = /(으로써|으로서|에서는|에게서|이라고|으로|에서|에게|까지|부터|처럼|보다|이다|이며|하고|라고|이나|은|는|이|가|을|를|의|에|와|과|도|만|로)$/;
-  const STOP = new Set(['것', '수', '등', '때', '그', '이', '저', '무엇', '어떤', '어떻게', '왜', '다음', '중', '가장', '알맞은', '옳은', '고르', '고르세요', '골라', '쓰세요', '써', '보세요', '설명', '설명하세요', '문제', '정답', '보기', '있는', '하는', '되는', '하기', '해요', '입니다', '있어요', '친구', '내용', '이유', '자기', '말로', '같은', '다른', '두', '한', '세', '네']);
+  const STOP = new Set(['통해', '통하여', '위해', '위하여', '접하', '도출한다', '탐구한다', '것', '수', '등', '때', '그', '이', '저', '무엇', '어떤', '어떻게', '왜', '다음', '중', '가장', '알맞은', '옳은', '고르', '고르세요', '골라', '쓰세요', '써', '보세요', '설명', '설명하세요', '문제', '정답', '보기', '있는', '하는', '되는', '하기', '해요', '입니다', '있어요', '친구', '내용', '이유', '자기', '말로', '같은', '다른', '두', '한', '세', '네']);
   function stem(w) { let x = String(w); for (let i = 0; i < 2; i++) x = x.replace(PARTICLE, ''); return x; }
   function contentTokens(s) { return [...new Set(tokenizeKo(s).map(stem).filter(w => w.length >= 2 && !STOP.has(w)))]; }
   const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
@@ -287,6 +287,25 @@
     const counts = new Map();
     [std, concept, goal].forEach((s, w) => contentTokens(s).forEach(tok => counts.set(tok, (counts.get(tok) || 0) + (w === 0 ? 2 : 1))));
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).map(e => e[0]).slice(0, 14);
+  }
+  // (2026-12 실제 검증, 고1 통합사회 '법의 의미와 특징') 패널에 성취기준을 낱말로 자른 조각("도출한다·접하·통해")이 칩으로 떴다.
+  // 패널은 학생에게 "오늘 다루는 핵심 낱말"을 보여 주는 곳이라, 잘린 낱말 대신 AI가 고른 핵심 개념만 쓴다.
+  // 지어낸 말이 끼지 않게 성취기준·해설·목표 문장에 실제로 있는 말만 남기고, 동사·연결 조각은 뺀다.
+  function scopeKeyTerms(list, source) {
+    const src = String(source || '').replace(/\s+/g, '');
+    const out = [];
+    for (const raw of (Array.isArray(list) ? list : [])) {
+      const t = String(raw || '').replace(/["'“”‘’()\[\]]/g, '').trim();
+      const c = t.replace(/\s+/g, '');
+      if (c.length < 2 || c.length > 14) continue;
+      if (/(다|하|해|해요|하기|통해|위해|위하여|에서|으로|하고)$/.test(c)) continue;
+      // "법의 의미와 특징" → "법의 특징"처럼 문장의 말을 다시 묶은 것은 허용한다(낱말마다 문장에 있으면 됨).
+      if (!src.includes(c) && !t.split(/\s+/).every(w => src.includes(stem(w)) && stem(w).length >= 1)) continue;
+      if (out.some(o => o.replace(/\s+/g, '') === c)) continue;
+      out.push(t);
+      if (out.length >= 6) break;
+    }
+    return out;
   }
   function inScope(text, scopeTokens) {
     const toks = contentTokens(text);
@@ -329,6 +348,6 @@
     classifyOffScript, OFFSCRIPT_POLICY,
     TERM_RULES, termViolations, fixTerms, termRuleText,
     tokenizeKo, contentTokens, stem, leaksAnswer,
-    scopeTokensFrom, inScope, scopeVerdict, isBroadGoal, parseSteps, formatSteps
+    scopeTokensFrom, scopeKeyTerms, inScope, scopeVerdict, isBroadGoal, parseSteps, formatSteps
   });
 })(typeof window !== 'undefined' ? window : globalThis);

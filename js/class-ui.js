@@ -472,9 +472,26 @@ function initSessionExtras(){
   }).then(raw=>{ const j = parseJSON(raw); if(Array.isArray(j.misconceptions)) session.ctx.misconceptions = j.misconceptions.slice(0,2).map(x=>String(x).slice(0,80)); })
     .catch(()=>{});
 }
+// 오늘 탐구 범위 패널(WP3-5, 전문가7 "탐구 범위 가이드 창"): 학생이 오늘 무엇을 다루는지 보고, 범위 밖 이야기여도 막지 않고 알리기만 한다.
+// (2026-12 실제 검증) 예전엔 범위 판정용 낱말 조각(session.scope: "도출한다·접하·통해")을 그대로 칩으로 보여 줬다. 판정은 그대로 조각으로 하고,
+// 화면에는 AI가 고른 핵심 개념(성취기준·해설·목표에 실제로 있는 말만, CS.scopeKeyTerms)만 보인다. 못 고르면 패널을 숨긴다.
+let _scopeAskFor = null;
+function ensureScopeShow(){
+  if(!session || session.scopeShow!==undefined || _scopeAskFor===session) return;
+  const me = _scopeAskFor = session;
+  const src = [session.ctx.std, session.ctx.concept||'', session.goal||''].join(' ');
+  callLLM([
+    { role:'system', content:'너는 초중등 교과 교육 전문가다. 반드시 순수 JSON만 출력한다.' },
+    { role:'user', content:`성취기준: "${session.ctx.std}" (${session.ctx.grade||session.ctx.band} ${session.ctx.subject})\n교육과정 해설: ${session.ctx.concept||'-'}\n${focusText() ? `오늘의 초점: "${focusText()}"\n` : ''}오늘 배울 핵심 개념을 3~6개 골라라. 학생이 "오늘 이걸 배우는구나" 하고 알아볼 수 있는 명사(예: "법의 목적", "기후 변화")만 쓰고, 동사·꾸밈말·활동 이름(설명하기, 탐구, 사례, 통해 등)은 빼라. 위 문장에 실제로 나온 말을 그대로 써라.\n{"terms":["...","..."]}` }
+  ], { temperature:0, json:true }).then(raw=>{
+    const j = parseJSON(raw) || {};
+    me.scopeShow = CS.scopeKeyTerms(j.terms, src);
+  }).catch(()=>{ me.scopeShow = []; }).finally(()=>{ if(_scopeAskFor===me) _scopeAskFor = null; if(session===me) paintScope(); });
+}
 function paintScope(){
   const box = $('#scope-panel'); if(!box || !session) return;
-  const toks = (session.scope||[]).filter(t=>t.length>=2).slice(0,8);
+  ensureScopeShow();
+  const toks = session.scopeShow || [];
   box.hidden = !toks.length;
   $('#scope-list').innerHTML = toks.map(t=>`<span class="chip">${esc(t)}</span>`).join('');
 }
@@ -491,7 +508,7 @@ function scopeNudge(text){
   const typed = session.turns.filter(t=>t.role==='me' && t.src==='typed').length;
   if(session._scopeNotedAt!=null && typed - session._scopeNotedAt < 4) return;
   session._scopeNotedAt = typed;
-  setTimeout(()=>pushNote('오늘 탐구 범위와 조금 다른 이야기 같아요. 궁금하면 이야기해도 괜찮아요. 위의 [오늘 탐구 범위]에서 오늘 다루는 낱말을 볼 수 있어요.'), 0);
+  setTimeout(()=>pushNote('오늘 탐구 범위와 조금 다른 이야기 같아요. 궁금하면 이야기해도 괜찮아요.' + ((session.scopeShow||[]).length ? ' 위의 [오늘 탐구 범위]에서 오늘 다루는 낱말을 볼 수 있어요.' : '')), 0);
 }
 // 사회·국어 등: 과업 시작 때 짧은 자료 카드. 교육과정 원문 조각을 150자 이내로 그대로 보여 준다(새 사실을 만들지 않음).
 function maybePushSourceCard(){
