@@ -382,12 +382,28 @@ async function genConnectOptions(){
   ], { temperature:0, json:true });
   const near = new Set(CS.contentTokens([session.ctx.std, session.ctx.concept||'', focusText()||''].join(' ')));
   const tooClose = (x, rel) => { const t = CS.contentTokens(x); const r = new Set(CS.contentTokens(rel)); return t.some(w=>near.has(w) || r.has(w)); };
-  let rel = '', oth = [];
+  // (2026-12 실제 검증, 고1 통합사회 '행복의 기준') 보기가 "좋은 성적 / 삶의 만족감 / 돈과 재산"으로 나왔다. 낱말은 안 겹쳤지만
+  // 셋 다 '행복의 기준'으로 오늘 내용과 이어져, 하나만 맞는 고르기가 아니었다. 낱말 검사로는 못 잡으므로, 보기를 하나씩
+  // 오늘 내용과 이어지는지 따로 물어(temperature 0) 바탕 개념 하나만 이어질 때만 쓴다. 아니면 다시 만들고, 그래도 안 되면 한 줄 쓰기.
+  const linksOf = async list => {
+    const j = parseJSON(await callLLM([
+      { role:'system', content:'너는 초중등 교육과정 전문가다. 반드시 순수 JSON만 출력한다.' },
+      { role:'user', content:`학년: ${session.ctx.grade||session.ctx.band}\n과목: ${session.ctx.subject}\n오늘 배울 성취기준: "${session.ctx.std}"\n${focusText() ? `오늘의 초점: "${focusText()}"\n` : ''}아래 말 하나하나가 오늘 배울 내용과 이어지는지 따로 판단하라. 오늘 내용의 바탕이 되거나, 오늘 내용의 예·기준·요소·종류로 함께 다룰 수 있으면 1, 오늘 내용과 상관없으면 0이다.\n${list.map((x,i)=>`${i+1}. ${x}`).join('\n')}\n{"links":[${list.map(()=>'0 또는 1').join(',')}]}` }
+    ], { temperature:0, json:true })) || {};
+    return Array.isArray(j.links) && j.links.length===list.length ? j.links.map(v=>+v===1) : null;
+  };
+  let rel = '', oth = [], why = '';
   for(let attempt=0; attempt<2; attempt++){
-    const j = parseJSON(await ask(attempt ? ' (경고: 방금 고른 관계없는 개념이 오늘 내용이나 바탕 개념과 낱말이 겹쳤다. 전혀 다른 영역에서 다시 골라라.)' : '')) || {};
+    const j = parseJSON(await ask(attempt ? why : '')) || {};
     rel = String(j.related||'').trim();
     oth = (Array.isArray(j.others) ? j.others : []).map(x=>String(x).trim()).filter(x=>x && x!==rel).slice(0,2);
-    if(rel && oth.length===2 && !oth.some(x=>tooClose(x, rel))) break;
+    let ok = rel && oth.length===2 && !oth.some(x=>tooClose(x, rel));
+    if(ok){
+      why = ' (경고: 방금 고른 관계없는 개념 가운데 오늘 내용과 이어지는 것이 있었다. 오늘 내용의 예·기준·요소로도 다룰 수 없는, 전혀 다른 영역의 개념으로 다시 골라라.)';
+      const links = await linksOf([rel, ...oth]).catch(()=>null);
+      ok = !!links && links[0] && !links[1] && !links[2];
+    } else why = ' (경고: 방금 고른 관계없는 개념이 오늘 내용이나 바탕 개념과 낱말이 겹쳤다. 전혀 다른 영역에서 다시 골라라.)';
+    if(ok) break;
     if(attempt===1){ flag('conn-options', [rel, ...oth].join(' / ')); return { options:null }; }
   }
   if(!rel || oth.length<2) return { options:null };

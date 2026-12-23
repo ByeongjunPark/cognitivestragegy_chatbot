@@ -394,3 +394,24 @@ test('고른 방법이 과업 성공 기준에 드러나도록 빠진 기준을 
   assert.equal(CS.ensureStrategyCriterion({ task: 't', criteria: ['a'] }, 'rehearsal').criteria.length, 1);
   assert.ok(HTML.includes('CS.ensureStrategyCriterion(j, strat.id)'));
 });
+
+test("'아는 것 확인'이 낮을 때 아직 안 배운 것을 떠올리라는 '안 보고 떠올려 보기'를 권하지 않는다", () => {
+  const hint = between('const WEAK_STRAT_HINT = {', '};');
+  assert.match(hint, /activate:\s*\{ id:'organization'/);
+  assert.ok(!/activate:\s*\{ id:'rehearsal'/.test(hint));
+});
+
+test('연결 짓기 보기는 낱말뿐 아니라 뜻으로도 하나만 오늘 내용과 이어질 때만 쓴다', () => {
+  const src = fs.readFileSync(new URL('../js/class-ui.js', import.meta.url), 'utf8');
+  const g = src.slice(src.indexOf('async function genConnectOptions'), src.indexOf('function pushMetaForm'));
+  assert.ok(g.includes('linksOf([rel, ...oth])'));
+  assert.ok(g.includes('links[0] && !links[1] && !links[2]'));
+  assert.ok(g.includes("flag('conn-options'"));
+});
+
+test('초등 문항의 어려운 말(도해 조직자 등)을 찾아 다시 만든다', () => {
+  assert.deepEqual(CS.hardWords('다음 중 도해 조직자로 알맞은 것은?', '초등학교 5학년', '').includes('도해 조직자'), true);
+  assert.equal(CS.hardWords('표에 같은 점을 써 봐요.', '초등학교 4학년', '').length, 0);
+  assert.ok(HTML.includes("초등학생에게 어려운 말("));
+  assert.ok(HTML.includes('교육학 용어(예: 도해 조직자'));
+});
