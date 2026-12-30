@@ -19,6 +19,7 @@
 <script src="js/lib/scoring.js"></script>
 <script src="js/lib/rag.js"></script>
 <script src="js/lib/dialogue.js"></script>
+<script src="js/lib/bubble-view.js"></script>
 <script src="js/class-ui.js"></script>
 <script src="js/badges.js"></script>
 <script src="js/loading.js"></script>
@@ -1280,6 +1281,16 @@
   .sw-q{font-weight:700;color:var(--ink)}
   .sw-a b{color:var(--ink)}
   .sw-why{color:var(--ink-2)}
+
+  /* (2026-12-23 학생 사용성 평가, Table 12) 읽기 부담: 오늘 핵심 개념 형광펜 / 응답 대기: 문장 차례로 보이기 / 화면 구성: 누르기 쉬운 크기 */
+  .bubble mark.kp{background:linear-gradient(transparent 55%, #fde68a 55%);color:inherit;font-weight:700;padding:0 1px;border-radius:2px}
+  .bubble .rv{opacity:0;animation:rvIn .35s ease forwards;animation-delay:calc(var(--i) * .45s)}
+  @keyframes rvIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion: reduce){ .bubble .rv{animation:none;opacity:1} }
+  @media (pointer: coarse){
+    .btn,.chip,.choice,.u-chip,.hb,.strat-card,.mf-chip,.mf-sc{min-height:44px}
+    #chat-send{min-width:48px;min-height:48px}
+  }
 </style>
 </head>
 <body>
@@ -4110,6 +4121,14 @@ function migrateAccountData(data){
 }
 function pushAi(text, kind, structOffer){ session.turns.push({ id:uid(), role:'ai', text:concretizeText(text), phase:session.phase, kind:kind||null, support:session.support, judge:null, comment:'', structOffer: structOffer||null }); renderStream(); }
 
+// (2026-12-23 학생 사용성 평가, Table 12 읽기 부담·응답 대기) AI 말풍선: 오늘 핵심 개념을 형광펜으로 표시하고,
+// 새로 온 말은 문장 단위로 차례로 보여 준다(검사를 다 거친 글 그대로 — 내용은 바꾸지 않음). 한 번 보인 말은 다시 그릴 때 바로 보인다.
+const _revealedTurns = new Set();
+function aiBubbleHTML(t){
+  let h = CS.markKeyTerms(esc(t.text), session && session.scopeShow);
+  if(!_revealedTurns.has(t.id)){ _revealedTurns.add(t.id); if(renderStream.ready) h = CS.revealSentences(h); }
+  return h;
+}
 function renderStream(){
   const box = $('#stream');
   // 스크롤 위치 기억: 칩 하나를 눌러 다시 그릴 때마다 맨 아래로 튀지 않게 한다(새 말이 생겼거나 이미 맨 아래일 때만 아래로)
@@ -4253,7 +4272,7 @@ function renderStream(){
       if(t.kind==='help-pick' && isLast) extra += choiceChipsHTML(CS.COPY.helpKinds.map(h=>h.label), 'help');
       if(t.kind==='struct-offer' && t.structOffer && t.structOffer.length) extra += structOfferHTML(t.structOffer);
     }
-    const body = t.structured ? renderStructHTML(t.id, t.structured) : `<div class="bubble">${esc(t.text)}</div>`;
+    const body = t.structured ? renderStructHTML(t.id, t.structured) : `<div class="bubble">${mine ? esc(t.text) : aiBubbleHTML(t)}</div>`;
     box.insertAdjacentHTML('beforeend',
       `<div class="msg ${mine?'me':'ai'}"><div class="av">${mine?'나':'AI'}</div><div style="flex:1">
         ${body}
@@ -4262,6 +4281,7 @@ function renderStream(){
       </div></div>`);
   };
   session.turns.forEach((t, ti)=>{ const n0 = box.children.length; renderTurn(t); for(let q=n0; q<box.children.length; q++) box.children[q].dataset.ti = ti; });
+  renderStream.ready = true; // 처음 그릴 때(지난 공부 다시 열기 등)는 차례 보이기를 하지 않는다
   // (2026-12 어포던스) '안 보고 떠올려 보기' 과업 중에는 과업 앞의 대화·자료를 실제로 가린다. 과업 문장과 방법 안내는 그대로 둔다.
   // 학습자는 [가린 내용 보기]로 언제든 열 수 있다(원리2). 첫 시도를 내면 다시 보여 주고 비교하게 한다(인출 뒤 확인).
   { const sp = session.currentTask;
@@ -6985,7 +7005,7 @@ function init(){
       const lastAi = [...session.turns].reverse().find(t=>t.role==='ai' && t.text);
       if(!lastAi) return;
       pushMe('쉬운 말로 다시 말해 주세요.', false, 'button');
-      directReply(`바로 앞에서 AI가 한 말: "${String(lastAi.text).slice(0,400)}"\n이 말을 학생이 알아듣게 더 쉬운 낱말과 짧은 문장으로 다시 말하라. 필요하면 집·학교에서 볼 수 있는 예 하나를 들어도 된다. 새 단서·풀이·정답은 더하지 말고 뜻만 그대로 옮겨라. 3문장 이내.`, { keepLast:true });
+      directReply(`바로 앞에서 AI가 한 말: "${String(lastAi.text).slice(0,400)}"\n이 말을 학생이 알아듣게 더 쉬운 낱말과 짧은 문장으로 다시 말하라. 그리고 집·학교에서 볼 수 있는 예 하나를 "예를 들어"로 들어라(Table 12 언어 수준: 쉬운 말+예시). 새 단서·풀이·정답은 더하지 말고 뜻만 그대로 옮겨라. 3문장 이내.`, { check:t=>/(예를 들어|예를 들면)/.test(t), keepLast:true });
       return;
     }
     if(k==='example'){

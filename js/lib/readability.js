@@ -49,7 +49,9 @@
   ]);
 
   function bandOf(grade) { return CS.capBand ? CS.capBand(grade) : 'mid'; }
-  function styleRule(grade) { return STYLE[bandOf(grade)] || STYLE.mid; }
+  // (2026-12-23 학생 사용성 평가, Table 12 읽기 부담) 요약 먼저: 첫 문장에 핵심을 말하게 한다(bubble-view.js SUMMARY_FIRST와 같은 말).
+  const SUMMARY_FIRST = '첫 문장에 가장 중요한 말을 먼저 하고, 덧붙이는 말은 그 뒤에 짧게 둔다.';
+  function styleRule(grade) { return (STYLE[bandOf(grade)] || STYLE.mid) + ' ' + SUMMARY_FIRST; }
   function isElem(band) { return band === 'lo' || band === 'mid'; }
 
   // 어려운 낱말 찾기. allow: 오늘 성취기준·해설 문장(그 안에 있는 낱말은 오늘 배울 교과 낱말이므로 허용)
